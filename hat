@@ -1,0 +1,2152 @@
+local Players=game:GetService("Players")
+local RunService=game:GetService("RunService")
+local InsertService=game:GetService("InsertService")
+local TweenService=game:GetService("TweenService")
+local UIS=game:GetService("UserInputService")
+local LP=Players.LocalPlayer
+repeat task.wait()until LP and LP:FindFirstChild("PlayerGui")
+for _,g in pairs(game:GetService("CoreGui"):GetChildren())do if g.Name=="HMGui"then g:Destroy()end end
+for _,g in pairs(LP.PlayerGui:GetChildren())do if g.Name=="HMGui"then g:Destroy()end end
+
+local selPlayer=nil
+local isFollowing=false
+local followConn=nil
+local persData={}
+local origNames={}
+local origFaces={}
+local clones={}
+local stamps={}
+local cloneDescs={}
+local cloneAnimData={}
+local cloneFollowActive=false
+local cloneFollowConn=nil
+local cloneFollowMode="Behind"
+local cloneFollowTarget="All"
+local cloneRandOffsets={}
+local cloneMoveActive=false
+local cloneMoveConn=nil
+local cloneMoveLerpConn=nil
+local morphedAs=nil
+local morphUID=nil
+local preMorph=nil
+local morphPersist=true
+local cachedDesc=nil
+local visomorphs={}
+local chatQueues={}
+local chatBubbles={}
+local attachTo="Head"
+
+-- HEAD-ONLY MORPH SETTINGS
+local headOnlyMorph=false
+local headOnlyClothes=false
+
+-- ANIMATION PACK STATE
+local animPackActive=false
+local animPackConns={}
+local activeAnimTracks={}
+local animPackIds={
+	idle=nil,walk=nil,run=nil,jump=nil,fall=nil,swim=nil,climb=nil
+}
+local defaultAnimIds={
+	idle="rbxassetid://507766666",
+	walk="rbxassetid://507777826",
+	run="rbxassetid://507767714",
+	jump="rbxassetid://507765000",
+	fall="rbxassetid://507767968",
+	swim="rbxassetid://507784897",
+	climb="rbxassetid://507765644",
+}
+local KNOWN_PACKS={
+	["Cartoony"]={
+		idle="rbxassetid://2510235063",walk="rbxassetid://2510236649",
+		run="rbxassetid://2510238627",jump="rbxassetid://2510240941",
+		fall="rbxassetid://2510242774",swim="rbxassetid://2510245685",climb="rbxassetid://2510249138"
+	},
+	["Stylish"]={
+		idle="rbxassetid://616010382",walk="rbxassetid://616013216",
+		run="rbxassetid://616010382",jump="rbxassetid://616008936",
+		fall="rbxassetid://616009235",swim="rbxassetid://616009577",climb="rbxassetid://616008452"
+	},
+	["Ninja"]={
+		idle="rbxassetid://616163682",walk="rbxassetid://616167761",
+		run="rbxassetid://616163682",jump="rbxassetid://616161997",
+		fall="rbxassetid://616162228",swim="rbxassetid://616012382",climb="rbxassetid://616008452"
+	},
+	["Knight"]={
+		idle="rbxassetid://657595757",walk="rbxassetid://657543581",
+		run="rbxassetid://657543581",jump="rbxassetid://616008936",
+		fall="rbxassetid://616009235",swim="rbxassetid://616009577",climb="rbxassetid://616008452"
+	},
+	["Superhero"]={
+		idle="rbxassetid://616066032",walk="rbxassetid://616010382",
+		run="rbxassetid://616010382",jump="rbxassetid://616008936",
+		fall="rbxassetid://616009235",swim="rbxassetid://616009577",climb="rbxassetid://616008452"
+	},
+}
+
+local T={
+	bg=Color3.fromRGB(18,18,24),card=Color3.fromRGB(28,28,38),
+	hover=Color3.fromRGB(34,34,46),acc=Color3.fromRGB(88,101,242),
+	grn=Color3.fromRGB(67,181,129),red=Color3.fromRGB(237,66,69),
+	org=Color3.fromRGB(250,168,26),pur=Color3.fromRGB(155,89,182),
+	txt=Color3.fromRGB(255,255,255),dim=Color3.fromRGB(148,155,164),
+	mut=Color3.fromRGB(96,100,108),bdr=Color3.fromRGB(42,42,56),
+	inp=Color3.fromRGB(16,16,22),tab=Color3.fromRGB(36,36,48),
+	teal=Color3.fromRGB(32,178,170),
+}
+local TF=TweenInfo.new(0.2,Enum.EasingStyle.Quint,Enum.EasingDirection.Out)
+local TS=TweenInfo.new(0.35,Enum.EasingStyle.Quint,Enum.EasingDirection.Out)
+
+local SG=Instance.new("ScreenGui")
+SG.Name="HMGui";SG.ResetOnSpawn=false;SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling;SG.DisplayOrder=999
+local ok=pcall(function()SG.Parent=game:GetService("CoreGui")end)
+if not ok then SG.Parent=LP:WaitForChild("PlayerGui")end
+
+local MF=Instance.new("Frame")
+MF.Name="MainFrame";MF.Size=UDim2.new(0,440,0,520)
+MF.Position=UDim2.new(0.5,-220,0.5,-260)
+MF.BackgroundColor3=T.bg;MF.BorderSizePixel=0;MF.Active=true;MF.ClipsDescendants=true;MF.Parent=SG
+Instance.new("UICorner",MF).CornerRadius=UDim.new(0,12)
+local ms=Instance.new("UIStroke",MF);ms.Color=T.bdr;ms.Thickness=1
+
+local drag,ds,dp=false,nil,nil
+MF.InputBegan:Connect(function(i)
+	if i.UserInputType==Enum.UserInputType.MouseButton1 then drag=true;ds=i.Position;dp=MF.Position end
+end)
+MF.InputEnded:Connect(function(i)
+	if i.UserInputType==Enum.UserInputType.MouseButton1 then drag=false end
+end)
+UIS.InputChanged:Connect(function(i)
+	if drag and i.UserInputType==Enum.UserInputType.MouseMovement then
+		local d=i.Position-ds
+		MF.Position=UDim2.new(dp.X.Scale,dp.X.Offset+d.X,dp.Y.Scale,dp.Y.Offset+d.Y)
+	end
+end)
+
+local TB=Instance.new("Frame",MF)
+TB.Size=UDim2.new(1,0,0,40);TB.BackgroundColor3=T.card;TB.BorderSizePixel=0
+local TL=Instance.new("TextLabel",TB)
+TL.Size=UDim2.new(1,-80,1,0);TL.Position=UDim2.new(0,12,0,0)
+TL.BackgroundTransparency=1;TL.Text="Modifier Suite v15.5"
+TL.TextColor3=T.txt;TL.TextSize=14;TL.Font=Enum.Font.GothamBold
+TL.TextXAlignment=Enum.TextXAlignment.Left
+
+local function mkTitleBtn(pos,col,txt)
+	local b=Instance.new("TextButton",TB)
+	b.Size=UDim2.new(0,30,0,30);b.Position=pos
+	b.BackgroundColor3=col;b.Text=txt;b.TextColor3=T.txt
+	b.TextSize=14;b.Font=Enum.Font.GothamBold;b.BorderSizePixel=0
+	Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+	return b
+end
+local CloseBtn=mkTitleBtn(UDim2.new(1,-35,0,5),T.red,"X")
+local MinBtn=mkTitleBtn(UDim2.new(1,-70,0,5),T.org,"-")
+
+local MiniBtn=Instance.new("TextButton",SG)
+MiniBtn.Size=UDim2.new(0,50,0,50);MiniBtn.Position=UDim2.new(0,10,0.5,-25)
+MiniBtn.BackgroundColor3=T.card;MiniBtn.Text="MOD";MiniBtn.TextColor3=T.txt
+MiniBtn.TextSize=11;MiniBtn.Font=Enum.Font.GothamBold;MiniBtn.Visible=false
+Instance.new("UICorner",MiniBtn).CornerRadius=UDim.new(0,10)
+
+local NL=Instance.new("TextLabel",MF)
+NL.Size=UDim2.new(1,-16,0,20);NL.Position=UDim2.new(0,8,0,72)
+NL.BackgroundTransparency=1;NL.Text=""
+NL.TextColor3=T.grn;NL.TextSize=11;NL.Font=Enum.Font.Gotham
+NL.TextTruncate=Enum.TextTruncate.AtEnd
+
+local function notify(txt,col)
+	NL.Text=txt;NL.TextColor3=col or T.grn
+	task.delay(3,function()if NL.Text==txt then NL.Text=""end end)
+end
+
+local tabBar=Instance.new("Frame",MF)
+tabBar.Size=UDim2.new(1,0,0,32);tabBar.Position=UDim2.new(0,0,0,40)
+tabBar.BackgroundColor3=T.card;tabBar.BorderSizePixel=0
+
+local tabNames={"Players","Hats","Face","Name","Clone","Morph","Stamp","Chat","Anims"}
+local tabBtns={};local tabPages={};local tabW=1/#tabNames
+
+for i,n in ipairs(tabNames) do
+	local b=Instance.new("TextButton",tabBar)
+	b.Size=UDim2.new(tabW,-2,1,-4);b.Position=UDim2.new(tabW*(i-1),1,0,2)
+	b.BackgroundColor3=T.tab;b.Text=n;b.TextColor3=T.dim
+	b.TextSize=10;b.Font=Enum.Font.GothamBold;b.BorderSizePixel=0
+	Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+	tabBtns[n]=b
+	local p=Instance.new("ScrollingFrame",MF)
+	p.Size=UDim2.new(1,-16,1,-82);p.Position=UDim2.new(0,8,0,76)
+	p.BackgroundTransparency=1;p.BorderSizePixel=0
+	p.ScrollBarThickness=4;p.ScrollBarImageColor3=T.acc
+	p.CanvasSize=UDim2.new(0,0,0,0)
+	p.AutomaticCanvasSize=Enum.AutomaticSize.Y
+	p.Visible=(n=="Players")
+	local l=Instance.new("UIListLayout",p)
+	l.SortOrder=Enum.SortOrder.LayoutOrder;l.Padding=UDim.new(0,6)
+	local pd=Instance.new("UIPadding",p)
+	pd.PaddingTop=UDim.new(0,4);pd.PaddingBottom=UDim.new(0,4)
+	tabPages[n]=p
+end
+
+local function switchTab(n)
+	for tn,b in pairs(tabBtns) do
+		TweenService:Create(b,TF,{BackgroundColor3=tn==n and T.acc or T.tab,TextColor3=tn==n and T.txt or T.dim}):Play()
+		tabPages[tn].Visible=(tn==n)
+	end
+end
+for n,b in pairs(tabBtns) do b.MouseButton1Click:Connect(function()switchTab(n)end)end
+switchTab("Players")
+
+local function mkBtn(par,txt,col,ord)
+	local b=Instance.new("TextButton",par)
+	b.Size=UDim2.new(1,0,0,32);b.BackgroundColor3=col or T.acc
+	b.Text=txt;b.TextColor3=T.txt;b.TextSize=12
+	b.Font=Enum.Font.GothamBold;b.BorderSizePixel=0;b.LayoutOrder=ord or 0
+	Instance.new("UICorner",b).CornerRadius=UDim.new(0,8)
+	b.MouseEnter:Connect(function()
+		TweenService:Create(b,TF,{BackgroundColor3=Color3.new(
+			math.min(1,(col or T.acc).R+0.08),
+			math.min(1,(col or T.acc).G+0.08),
+			math.min(1,(col or T.acc).B+0.08)
+		)}):Play()
+	end)
+	b.MouseLeave:Connect(function()TweenService:Create(b,TF,{BackgroundColor3=col or T.acc}):Play()end)
+	return b
+end
+
+local function mkInp(par,ph,ord)
+	local b=Instance.new("TextBox",par)
+	b.Size=UDim2.new(1,0,0,32);b.BackgroundColor3=T.inp
+	b.Text="";b.PlaceholderText=ph;b.PlaceholderColor3=T.mut
+	b.TextColor3=T.txt;b.TextSize=12;b.Font=Enum.Font.Gotham
+	b.BorderSizePixel=0;b.ClearTextOnFocus=false;b.LayoutOrder=ord or 0
+	Instance.new("UICorner",b).CornerRadius=UDim.new(0,8)
+	local s=Instance.new("UIStroke",b);s.Color=T.bdr;s.Thickness=1
+	b.Focused:Connect(function()TweenService:Create(s,TF,{Color=T.acc}):Play()end)
+	b.FocusLost:Connect(function()TweenService:Create(s,TF,{Color=T.bdr}):Play()end)
+	return b
+end
+
+local function mkLbl(par,txt,ord,h)
+	local l=Instance.new("TextLabel",par)
+	l.Size=UDim2.new(1,0,0,h or 18);l.BackgroundTransparency=1
+	l.Text=txt;l.TextColor3=T.dim;l.TextSize=11
+	l.Font=Enum.Font.GothamBold;l.TextXAlignment=Enum.TextXAlignment.Left
+	l.LayoutOrder=ord or 0;l.TextWrapped=true
+	return l
+end
+
+-- UTILS
+local function getUID(u)
+	local n=tonumber(u);if n then return n end
+	for _,p in pairs(Players:GetPlayers())do
+		if p.Name:lower()==u:lower() or p.DisplayName:lower()==u:lower()then return p.UserId end
+	end
+	local ok2,id=pcall(function()return Players:GetUserIdFromNameAsync(u)end)
+	return ok2 and id or nil
+end
+local function getDesc(uid)
+	local ok2,d=pcall(function()return Players:GetHumanoidDescriptionFromUserId(uid)end)
+	return ok2 and d or nil
+end
+local function mkModel(desc,rig)
+	local ok2,m=pcall(function()return Players:CreateHumanoidModelFromDescription(desc,rig)end)
+	return ok2 and m or nil
+end
+local function disableScripts(m)
+	for _,o in pairs(m:GetDescendants())do
+		if o:IsA("LocalScript")or o:IsA("Script")then o.Disabled=true end
+	end
+end
+
+-- ===================== HEADLESS DETECTION FIX =====================
+-- Checks HumanoidDescription directly instead of relying on ghost mesh size.
+-- Headless Horseman head package ID is 134082579.
+local HEADLESS_HEAD_ID = 134082579
+
+local function isDescHeadless(desc)
+	if not desc then return false end
+	-- HumanoidDescription.Head stores the asset ID of the head package
+	local ok2, headId = pcall(function() return desc.Head end)
+	return ok2 and (headId == HEADLESS_HEAD_ID)
+end
+
+-- Also checks the spawned model geometry as a fallback
+local function isHeadless(desc, srcModel)
+	if isDescHeadless(desc) then return true end
+	if srcModel then
+		local sh = srcModel:FindFirstChild("Head")
+		if sh and sh.Size.Y < 0.1 then return true end
+		-- MeshPart headless heads are fully transparent
+		if sh and sh:IsA("MeshPart") and sh.Transparency >= 0.99 then return true end
+	end
+	return false
+end
+-- ===================== END HEADLESS DETECTION =====================
+
+-- HAT
+local function getAcc(id)
+	local ok2,m=pcall(function()return InsertService:LoadAsset(id)end)
+	if ok2 and m then
+		local a=m:FindFirstChildOfClass("Accessory")
+		if a then a.Parent=nil;m:Destroy();return a end
+		m:Destroy()
+	end
+	local ok3,obs=pcall(function()return game:GetObjects("rbxassetid://"..id)end)
+	if ok3 then for _,o in pairs(obs)do if o:IsA("Accessory")then return o end end end
+	return nil
+end
+local function addHat(char,id,part)
+	if not char then return false end
+	local acc=getAcc(id)
+	if not acc then notify("Failed to load "..id,T.red);return false end
+	local h=acc:FindFirstChild("Handle")
+	if not h then return false end
+	local hw=h:FindFirstChild("AccessoryWeld");if hw then hw:Destroy()end
+	local ha=h:FindFirstChildOfClass("Attachment")
+	local tpn="Head";local tan=ha and ha.Name or "HatAttachment"
+	if part and part~="Head" then
+		local pm={
+			["Torso"]={r15="UpperTorso",r6="Torso",a="BodyBackAttachment"},
+			["Right Arm"]={r15="RightUpperArm",r6="Right Arm",a="RightShoulderAttachment"},
+			["Left Arm"]={r15="LeftUpperArm",r6="Left Arm",a="LeftShoulderAttachment"},
+			["Right Leg"]={r15="RightUpperLeg",r6="Right Leg",a="RightFootAttachment"},
+			["Left Leg"]={r15="LeftUpperLeg",r6="Left Leg",a="LeftFootAttachment"},
+		}
+		local inf=pm[part]
+		if inf then
+			tpn=char:FindFirstChild(inf.r15)and inf.r15 or inf.r6
+			tan=inf.a
+		end
+	end
+	local tp=char:FindFirstChild(tpn)or char:FindFirstChild("Head")
+	if not tp then return false end
+	acc.Parent=char
+	local ca=tp:FindFirstChild(tan)
+	local w=Instance.new("Weld",h)
+	w.Name="AccessoryWeld";w.Part0=tp;w.Part1=h
+	if ca and ha then w.C0=ca.CFrame;w.C1=ha.CFrame end
+	h.Anchored=false;h.CanCollide=false
+	notify("Added "..id,T.grn);return true
+end
+local function removeHats(char)
+	if not char then return end
+	for _,c in pairs(char:GetChildren())do if c:IsA("Accessory")then c:Destroy()end end
+end
+
+-- FACE
+local function setFace(char,id,uid)
+	if not char then return end
+	local hd=char:FindFirstChild("Head");if not hd then return end
+	if uid and not origFaces[uid] then
+		local f=hd:FindFirstChildOfClass("Decal");if f then origFaces[uid]=f.Texture end
+	end
+	for _,c in pairs(hd:GetChildren())do if c:IsA("Decal")and c.Name=="face"then c:Destroy()end end
+	local f=Instance.new("Decal",hd);f.Name="face";f.Texture="rbxassetid://"..id
+	notify("Face set!",T.grn)
+end
+local function resetFace(char,uid)
+	if not char then return end
+	local hd=char:FindFirstChild("Head");if not hd then return end
+	for _,c in pairs(hd:GetChildren())do if c:IsA("Decal")and c.Name=="face"then c:Destroy()end end
+	if uid and origFaces[uid] then
+		local f=Instance.new("Decal",hd);f.Name="face";f.Texture=origFaces[uid]
+	end
+	if persData[uid] then persData[uid].face=nil end
+	notify("Face reset!",T.grn)
+end
+
+-- NAME
+local function setName(p,n,save)
+	if not p then return end
+	if not origNames[p.UserId] then origNames[p.UserId]=p.DisplayName end
+	local c=p.Character
+	if c then local h=c:FindFirstChildOfClass("Humanoid");if h then h.DisplayName=n end end
+	if save then
+		if not persData[p.UserId] then persData[p.UserId]={hats={},face=nil,name=nil}end
+		persData[p.UserId].name=n
+	end
+	notify("Name: "..n,T.grn)
+end
+local function resetName(p)
+	if not p then return end
+	local o=origNames[p.UserId]
+	if o then
+		local c=p.Character
+		if c then local h=c:FindFirstChildOfClass("Humanoid");if h then h.DisplayName=o end end
+	end
+	origNames[p.UserId]=nil
+	if persData[p.UserId] then persData[p.UserId].name=nil end
+	notify("Name reset!",T.grn)
+end
+
+-- FOLLOW
+local FollowBtn,FollowStat
+local function stopFollow()
+	isFollowing=false
+	if followConn then followConn:Disconnect();followConn=nil end
+	if FollowBtn then FollowBtn.Text="Follow";FollowBtn.BackgroundColor3=T.grn end
+	if FollowStat then FollowStat.Text="Not following";FollowStat.TextColor3=T.mut end
+end
+local function startFollow(tp)
+	if not tp or not tp.Character then notify("No character!",T.red);return end
+	if tp==LP then notify("Can't follow self!",T.red);return end
+	if isFollowing then stopFollow();return end
+	isFollowing=true
+	FollowBtn.Text="Stop";FollowBtn.BackgroundColor3=T.red
+	FollowStat.Text="Following: "..tp.DisplayName;FollowStat.TextColor3=T.grn
+	followConn=RunService.Heartbeat:Connect(function()
+		local mc=LP.Character;local tc=tp.Character
+		if not mc or not tc then return end
+		local mr=mc:FindFirstChild("HumanoidRootPart")
+		local tr=tc:FindFirstChild("HumanoidRootPart")
+		local mh=mc:FindFirstChildOfClass("Humanoid")
+		if mr and tr and mh and(tr.Position-mr.Position).Magnitude>5 then
+			mh:MoveTo(tr.Position)
+		end
+	end)
+end
+
+-- CLONE ANIMATIONS
+local function setupCloneAnims(clone)
+	local hum=clone:FindFirstChildOfClass("Humanoid");if not hum then return end
+	local a=hum:FindFirstChildOfClass("Animator")
+	if not a then a=Instance.new("Animator",hum)end
+	for _,t in pairs(a:GetPlayingAnimationTracks())do t:Stop(0)end
+	local isR6=hum.RigType==Enum.HumanoidRigType.R6
+	local idleId=isR6 and "rbxassetid://180435571" or "rbxassetid://507766666"
+	local walkId=isR6 and "rbxassetid://180426354" or "rbxassetid://507777826"
+	local idleT,walkT
+	pcall(function()
+		local ai=Instance.new("Animation");ai.AnimationId=idleId
+		idleT=a:LoadAnimation(ai);idleT.Looped=true
+		idleT.Priority=Enum.AnimationPriority.Core;idleT:Play(0.2)
+		local aw=Instance.new("Animation");aw.AnimationId=walkId
+		walkT=a:LoadAnimation(aw);walkT.Looped=true
+		walkT.Priority=Enum.AnimationPriority.Movement
+	end)
+	cloneAnimData[clone]={idle=idleT,walk=walkT,state="idle"}
+end
+local function setAnim(clone,st)
+	local d=cloneAnimData[clone];if not d or d.state==st then return end
+	if d[d.state] then pcall(function()d[d.state]:Stop(0.3)end)end
+	if d[st] then pcall(function()d[st]:Play(0.3)end)end
+	d.state=st
+end
+
+-- CLONE SPAWN
+local SpawnStat
+local function spawnClone(user,dname)
+	if not user or user=="" then notify("Enter username!",T.red);return end
+	local myc=LP.Character;if not myc then notify("Need character!",T.red);return end
+	local myr=myc:FindFirstChild("HumanoidRootPart");if not myr then return end
+	if SpawnStat then SpawnStat.Text="Looking up..."end
+	local uid=getUID(user)
+	if not uid then notify("User not found!",T.red);if SpawnStat then SpawnStat.Text=""end;return end
+	if SpawnStat then SpawnStat.Text="Loading..."end
+	local desc=getDesc(uid)
+	if not desc then notify("Failed to load!",T.red);if SpawnStat then SpawnStat.Text=""end;return end
+	if SpawnStat then SpawnStat.Text="Creating..."end
+	local clone=mkModel(desc,Enum.HumanoidRigType.R15)or mkModel(desc,Enum.HumanoidRigType.R6)
+	if not clone then notify("Clone failed!",T.red);if SpawnStat then SpawnStat.Text=""end;return end
+	local tp=Players:GetPlayerByUserId(uid)
+	local dn=(dname and dname~="")and dname or(tp and tp.DisplayName or user)
+	local hum=clone:FindFirstChildOfClass("Humanoid")
+	if hum then hum.DisplayName=dn end
+	clone.Name="Clone_"..user
+	clone:SetAttribute("SpawnedClone",true)
+	clone:SetAttribute("CloneUser",user)
+	clone.Parent=workspace
+	task.wait(0.2)
+	local cr=clone:FindFirstChild("HumanoidRootPart")
+	if cr then cr.CFrame=myr.CFrame*CFrame.new(4,0,0);clone.PrimaryPart=cr end
+	task.wait(0.4)
+	disableScripts(clone)
+	for _,p in pairs(clone:GetDescendants())do
+		if p:IsA("BasePart")then
+			p.Anchored=(p.Name=="HumanoidRootPart")
+			p.CanCollide=false
+		end
+	end
+	if hum then hum.PlatformStand=false end
+	setupCloneAnims(clone)
+	cloneDescs[clone]=desc
+	table.insert(clones,clone)
+	if SpawnStat then SpawnStat.Text="Spawned: "..dn end
+	notify("Spawned "..dn.."!",T.pur)
+end
+
+-- CLONE FOLLOW
+local CloneFollowStat
+local stopCloneFollow
+local function getOffset(i,total,mode)
+	if mode=="Behind" then
+		return Vector3.new((i%2==0 and 1 or -1)*2.5,0,math.ceil(i/2)*4)
+	elseif mode=="Side" then
+		return Vector3.new((i-math.floor(total/2)-1)*4,0,3)
+	elseif mode=="Random" then
+		if not cloneRandOffsets[i] then
+			local a=math.random()*math.pi*2;local d=4+math.random()*6
+			cloneRandOffsets[i]=Vector3.new(math.cos(a)*d,0,math.sin(a)*d)
+		end
+		return cloneRandOffsets[i]
+	end
+	return Vector3.new(0,0,4)
+end
+
+stopCloneFollow=function()
+	cloneFollowActive=false
+	if cloneFollowConn then cloneFollowConn:Disconnect();cloneFollowConn=nil end
+	for _,c in pairs(clones)do
+		if c and c.Parent then pcall(function()setAnim(c,"idle")end)end
+	end
+	if CloneFollowStat then CloneFollowStat.Text="Idle";CloneFollowStat.TextColor3=T.mut end
+end
+
+local function startCloneFollow()
+	if cloneFollowActive then stopCloneFollow();return end
+	if #clones==0 then notify("No clones!",T.red);return end
+	cloneFollowActive=true
+	if CloneFollowStat then CloneFollowStat.Text="Following ("..cloneFollowMode..")";CloneFollowStat.TextColor3=T.grn end
+	for i,c in ipairs(clones)do
+		if c and c.Parent and(cloneFollowTarget=="All"or cloneFollowTarget==i)then
+			if not cloneAnimData[c] then setupCloneAnims(c)end
+		end
+	end
+	cloneFollowConn=RunService.Heartbeat:Connect(function(dt)
+		if not cloneFollowActive then return end
+		local mc=LP.Character;if not mc then return end
+		local mr=mc:FindFirstChild("HumanoidRootPart");if not mr then return end
+		local active={}
+		for i,c in ipairs(clones)do
+			if c and c.Parent and(cloneFollowTarget=="All"or cloneFollowTarget==i)then
+				table.insert(active,{c=c,i=i})
+			end
+		end
+		local spd=math.min(6*dt,1)
+		for idx,e in ipairs(active)do
+			local cr=e.c:FindFirstChild("HumanoidRootPart");if not cr then continue end
+			local goal=(mr.CFrame*CFrame.new(getOffset(idx,#active,cloneFollowMode))).Position
+			local cur=cr.Position;local dist=(goal-cur).Magnitude
+			if dist>0.5 then
+				local np=cur:Lerp(goal,spd)
+				local ld=(goal-cur)*Vector3.new(1,0,1)
+				cr.CFrame=ld.Magnitude>0.01 and CFrame.lookAt(np,np+ld) or CFrame.new(np)
+				setAnim(e.c,"walk")
+			else
+				setAnim(e.c,"idle")
+			end
+		end
+	end)
+end
+
+-- CLONE MOVE TO CLICK
+local MoveClickBtn2
+local stopMoveClick
+stopMoveClick=function()
+	cloneMoveActive=false
+	if cloneMoveConn then cloneMoveConn:Disconnect();cloneMoveConn=nil end
+	if cloneMoveLerpConn then cloneMoveLerpConn:Disconnect();cloneMoveLerpConn=nil end
+	if MoveClickBtn2 then MoveClickBtn2.Text="Move to Click";MoveClickBtn2.BackgroundColor3=T.acc end
+end
+local function moveToPos(pos)
+	if cloneFollowActive then stopCloneFollow()end
+	if cloneMoveLerpConn then cloneMoveLerpConn:Disconnect();cloneMoveLerpConn=nil end
+	for i,c in ipairs(clones)do
+		if c and c.Parent and(cloneFollowTarget=="All"or cloneFollowTarget==i)then
+			if not cloneAnimData[c] then setupCloneAnims(c)end
+		end
+	end
+	cloneMoveLerpConn=RunService.Heartbeat:Connect(function(dt)
+		local allDone=true
+		local active={}
+		for i,c in ipairs(clones)do
+			if c and c.Parent and(cloneFollowTarget=="All"or cloneFollowTarget==i)then
+				table.insert(active,{c=c,i=i})
+			end
+		end
+		for idx,e in ipairs(active)do
+			local cr=e.c:FindFirstChild("HumanoidRootPart");if not cr then continue end
+			local hum=e.c:FindFirstChildOfClass("Humanoid")
+			local yOff=hum and(hum.HipHeight+cr.Size.Y/2)or 3
+			local sp=Vector3.new(0,0,0)
+			if #active>1 then
+				sp=Vector3.new((idx%2==0 and 1 or -1)*2.5,0,(math.ceil(idx/2)-1)*3)
+			end
+			local goal=Vector3.new(pos.X+sp.X,pos.Y+yOff,pos.Z+sp.Z)
+			local cur=cr.Position;local dist=(goal-cur).Magnitude
+			if dist>0.5 then
+				allDone=false
+				local np=cur:Lerp(goal,math.min(6*dt,1))
+				local ld=(goal-cur)*Vector3.new(1,0,1)
+				cr.CFrame=ld.Magnitude>0.01 and CFrame.lookAt(np,np+ld) or CFrame.new(np)
+				setAnim(e.c,"walk")
+			else
+				setAnim(e.c,"idle")
+			end
+		end
+		if allDone then cloneMoveLerpConn:Disconnect();cloneMoveLerpConn=nil end
+	end)
+end
+local function startMoveClick()
+	if #clones==0 then notify("No clones!",T.red);return end
+	if cloneFollowActive then stopCloneFollow()end
+	cloneMoveActive=true
+	if MoveClickBtn2 then MoveClickBtn2.Text="Click Mode ON";MoveClickBtn2.BackgroundColor3=T.org end
+	notify("Click to move clones!",T.acc)
+	cloneMoveConn=UIS.InputBegan:Connect(function(inp,gp)
+		if gp or not cloneMoveActive then return end
+		if inp.KeyCode==Enum.KeyCode.Escape then stopMoveClick();return end
+		if inp.UserInputType==Enum.UserInputType.MouseButton1 then
+			local cam=workspace.CurrentCamera;if not cam then return end
+			local mp=UIS:GetMouseLocation()
+			local ray=cam:ViewportPointToRay(mp.X,mp.Y)
+			local rp=RaycastParams.new()
+			rp.FilterType=Enum.RaycastFilterType.Exclude
+			local fl={}
+			if LP.Character then table.insert(fl,LP.Character)end
+			for _,c in pairs(clones)do if c and c.Parent then table.insert(fl,c)end end
+			for _,s in pairs(stamps)do if s and s.Parent then table.insert(fl,s)end end
+			rp.FilterDescendantsInstances=fl
+			local res=workspace:Raycast(ray.Origin,ray.Direction*1000,rp)
+			if res then
+				moveToPos(res.Position)
+			else
+				local mr=LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+				if mr then
+					local fp=ray.Origin+ray.Direction*50
+					moveToPos(Vector3.new(fp.X,mr.Position.Y,fp.Z))
+				end
+			end
+			notify("Moving!",T.grn)
+		end
+	end)
+end
+local function clearAllClones()
+	stopCloneFollow();stopMoveClick()
+	for _,c in pairs(clones)do if c and c.Parent then c:Destroy()end end
+	clones={};cloneDescs={};cloneAnimData={};cloneRandOffsets={}
+	for _,o in pairs(workspace:GetChildren())do if o:GetAttribute("SpawnedClone")then o:Destroy()end end
+	if SpawnStat then SpawnStat.Text=""end
+	notify("Clones cleared!",T.grn)
+end
+
+-- ===================== MORPH FUNCTIONS =====================
+
+local MorphStat
+
+-- Full appearance transfer (original behaviour)
+local function transferApp(src,tgt)
+	for _,o in pairs(tgt:GetChildren())do
+		if o:IsA("Accessory")or o:IsA("Shirt")or o:IsA("Pants")or o:IsA("ShirtGraphic")or o:IsA("CharacterMesh")then
+			o:Destroy()
+		end
+	end
+	for _,o in pairs(src:GetChildren())do
+		if o:IsA("Shirt")or o:IsA("Pants")or o:IsA("ShirtGraphic")then
+			local e=tgt:FindFirstChildOfClass(o.ClassName);if e then e:Destroy()end
+			o:Clone().Parent=tgt
+		end
+	end
+	local sbc=src:FindFirstChildOfClass("BodyColors")
+	local tbc=tgt:FindFirstChildOfClass("BodyColors")
+	if sbc then
+		if not tbc then tbc=Instance.new("BodyColors",tgt)end
+		tbc.HeadColor3=sbc.HeadColor3;tbc.TorsoColor3=sbc.TorsoColor3
+		tbc.LeftArmColor3=sbc.LeftArmColor3;tbc.RightArmColor3=sbc.RightArmColor3
+		tbc.LeftLegColor3=sbc.LeftLegColor3;tbc.RightLegColor3=sbc.RightLegColor3
+	end
+	local sMotors={}
+	for _,m in pairs(src:GetDescendants())do
+		if m:IsA("Motor6D")then sMotors[m.Name]={C0=m.C0,C1=m.C1}end
+	end
+	local sh=src:FindFirstChild("Head")
+	local th=tgt:FindFirstChild("Head")
+	if sh and th then
+		local srcScale=src:FindFirstChild("HeadScale")
+		local tgtScale=tgt:FindFirstChild("HeadScale")
+		if srcScale and srcScale:IsA("NumberValue")then
+			if tgtScale and tgtScale:IsA("NumberValue")then
+				tgtScale.Value=srcScale.Value
+			else
+				local ns=srcScale:Clone();ns.Parent=tgt
+			end
+		end
+		local headless=sh.Size.Y<0.1
+		for _,c in pairs(th:GetChildren())do if c:IsA("Decal")then c:Destroy()end end
+		if not headless then
+			local sf=sh:FindFirstChildOfClass("Decal")
+			if sf then sf:Clone().Parent=th end
+		end
+		local sm=sh:FindFirstChildOfClass("SpecialMesh")
+		if sm then
+			local tm=th:FindFirstChildOfClass("SpecialMesh")
+			if not tm then tm=Instance.new("SpecialMesh",th)end
+			pcall(function()
+				tm.MeshType=sm.MeshType
+				tm.MeshId=sm.MeshId
+				tm.TextureId=sm.TextureId
+				tm.Scale=sm.Scale
+				tm.Offset=sm.Offset
+			end)
+			if headless then
+				pcall(function()tm.Scale=Vector3.new(0,0,0)end)
+			end
+		else
+			if sh:IsA("MeshPart")and th:IsA("MeshPart")then
+				pcall(function()th.Color=sh.Color end)
+				pcall(function()th.MeshId=sh.MeshId end)
+				pcall(function()th.TextureID=sh.TextureID end)
+				if headless then
+					pcall(function()th.Transparency=1 end)
+				else
+					pcall(function()th.Transparency=sh.Transparency end)
+				end
+			end
+		end
+		for _,att in pairs(sh:GetChildren())do
+			if att:IsA("Attachment")and not th:FindFirstChild(att.Name)then
+				att:Clone().Parent=th
+			end
+		end
+	end
+	local r15={"UpperTorso","LowerTorso","LeftUpperArm","LeftLowerArm","LeftHand","RightUpperArm","RightLowerArm","RightHand","LeftUpperLeg","LeftLowerLeg","LeftFoot","RightUpperLeg","RightLowerLeg","RightFoot"}
+	for _,pn in ipairs(r15)do
+		local sp2=src:FindFirstChild(pn);local tp2=tgt:FindFirstChild(pn)
+		if sp2 and tp2 and sp2:IsA("MeshPart")and tp2:IsA("MeshPart")then
+			local np=sp2:Clone();np.Name=pn;np.Anchored=false;np.CanCollide=tp2.CanCollide;np.CFrame=tp2.CFrame
+			for _,att in pairs(tp2:GetChildren())do
+				if att:IsA("Attachment")and not np:FindFirstChild(att.Name)then att:Clone().Parent=np end
+			end
+			for _,m in pairs(tp2:GetChildren())do
+				if m:IsA("Motor6D")then
+					m.Parent=np
+					if m.Part0==tp2 then m.Part0=np end
+					if m.Part1==tp2 then m.Part1=np end
+					if sMotors[m.Name]then m.C0=sMotors[m.Name].C0;m.C1=sMotors[m.Name].C1 end
+				end
+			end
+			for _,m in pairs(tgt:GetDescendants())do
+				if m:IsA("Motor6D")and m.Parent~=np then
+					if m.Part0==tp2 then m.Part0=np end
+					if m.Part1==tp2 then m.Part1=np end
+					if sMotors[m.Name]then m.C0=sMotors[m.Name].C0;m.C1=sMotors[m.Name].C1 end
+				end
+			end
+			tp2:Destroy();np.Parent=tgt
+		end
+	end
+	for _,o in pairs(src:GetChildren())do
+		if o:IsA("Accessory")then
+			local cl=o:Clone();local hd=cl:FindFirstChild("Handle")
+			if hd then
+				local ow=hd:FindFirstChild("AccessoryWeld");if ow then ow:Destroy()end
+				local ha=hd:FindFirstChildOfClass("Attachment")
+				local an=ha and ha.Name or "HatAttachment"
+				local tp3,ca=nil,nil
+				for _,p in pairs(tgt:GetChildren())do
+					if p:IsA("BasePart")then
+						local att=p:FindFirstChild(an)
+						if att then tp3=p;ca=att;break end
+					end
+				end
+				if not tp3 then tp3=tgt:FindFirstChild("Head")end
+				cl.Parent=tgt
+				if tp3 then
+					local w=Instance.new("Weld",hd)
+					w.Name="AccessoryWeld";w.Part0=tp3;w.Part1=hd
+					if ca and ha then w.C0=ca.CFrame;w.C1=ha.CFrame end
+					hd.Anchored=false;hd.CanCollide=false
+				end
+			else cl.Parent=tgt end
+		end
+	end
+end
+
+-- ===================== HEAD-ONLY TRANSFER (FIXED v15.5) =====================
+-- desc parameter is now required for reliable headless detection.
+-- Copies only head mesh/face/decals and accessories from src to tgt.
+-- Body parts, body colors, torso/arms/legs all remain unchanged.
+-- If withClothes=true, also copies shirt/pants/graphic.
+local function transferHeadOnly(src, tgt, withClothes, desc)
+	-- Remove existing accessories from the target first
+	for _,o in pairs(tgt:GetChildren())do
+		if o:IsA("Accessory")then o:Destroy()end
+	end
+
+	-- Optionally swap clothes
+	if withClothes then
+		for _,o in pairs(tgt:GetChildren())do
+			if o:IsA("Shirt")or o:IsA("Pants")or o:IsA("ShirtGraphic")then o:Destroy()end
+		end
+		for _,o in pairs(src:GetChildren())do
+			if o:IsA("Shirt")or o:IsA("Pants")or o:IsA("ShirtGraphic")then
+				o:Clone().Parent=tgt
+			end
+		end
+	end
+
+	-- Use the robust headless check (desc ID first, geometry fallback)
+	local headless = isHeadless(desc, src)
+
+	-- Copy head appearance (face decal + mesh)
+	local sh=src:FindFirstChild("Head")
+	local th=tgt:FindFirstChild("Head")
+	if sh and th then
+		-- Face decal
+		for _,c in pairs(th:GetChildren())do if c:IsA("Decal")then c:Destroy()end end
+		if not headless then
+			local sf=sh:FindFirstChildOfClass("Decal")
+			if sf then sf:Clone().Parent=th end
+		end
+
+		-- Head mesh: SpecialMesh path
+		local sm=sh:FindFirstChildOfClass("SpecialMesh")
+		if sm then
+			local tm=th:FindFirstChildOfClass("SpecialMesh")
+			if not tm then tm=Instance.new("SpecialMesh",th)end
+			pcall(function()
+				tm.MeshType=sm.MeshType
+				tm.MeshId=sm.MeshId
+				tm.TextureId=sm.TextureId
+				tm.Scale=sm.Scale
+				tm.Offset=sm.Offset
+			end)
+			if headless then pcall(function()tm.Scale=Vector3.new(0,0,0)end)end
+		else
+			-- MeshPart head path
+			if sh:IsA("MeshPart")and th:IsA("MeshPart")then
+				if headless then
+					-- Hide the target head entirely — don't copy the ghost's default head mesh
+					pcall(function()th.Transparency=1 end)
+				else
+					pcall(function()th.Color=sh.Color end)
+					pcall(function()th.MeshId=sh.MeshId end)
+					pcall(function()th.TextureID=sh.TextureID end)
+					pcall(function()th.Transparency=sh.Transparency end)
+				end
+			end
+		end
+
+		-- Copy any head attachments that don't already exist on target
+		for _,att in pairs(sh:GetChildren())do
+			if att:IsA("Attachment")and not th:FindFirstChild(att.Name)then
+				att:Clone().Parent=th
+			end
+		end
+	end
+
+	-- Copy accessories from src to tgt, welded correctly
+	-- Skip accessories that are head-mesh replacers (they contain a visible head mesh Part/MeshPart
+	-- that would add a fake head on top of a headless character)
+	for _,o in pairs(src:GetChildren())do
+		if o:IsA("Accessory")then
+			-- If the target is headless, skip accessories whose handle looks like a head mesh
+			-- (these are the "Headless Head" accessory itself — asset 134082579 package accessories)
+			local skip = false
+			if headless then
+				local handle = o:FindFirstChild("Handle")
+				if handle then
+					-- The headless head accessory handle has a very small or zero-scale mesh
+					-- OR the accessory attachment name is "HatAttachment" on a MeshPart with a head-like mesh
+					-- Safest check: if the handle has no attachment at all and no visible texture it's the headless head part
+					local ha = handle:FindFirstChildOfClass("Attachment")
+					-- The actual Headless Head accessory (the hollow neck piece) has SpecialMesh scale ~0
+					local sm2 = handle:FindFirstChildOfClass("SpecialMesh")
+					if sm2 then
+						local s = sm2.Scale
+						if s.X < 0.05 and s.Y < 0.05 and s.Z < 0.05 then
+							skip = true
+						end
+					end
+					-- Also skip if handle is a MeshPart that's invisible (the headless head blocker)
+					if handle:IsA("MeshPart") and handle.Transparency >= 0.99 then
+						skip = true
+					end
+				end
+			end
+
+			if not skip then
+				local cl=o:Clone()
+				local hd=cl:FindFirstChild("Handle")
+				if hd then
+					local ow=hd:FindFirstChild("AccessoryWeld");if ow then ow:Destroy()end
+					local ha=hd:FindFirstChildOfClass("Attachment")
+					local an=ha and ha.Name or "HatAttachment"
+					local tp3,ca=nil,nil
+					for _,p in pairs(tgt:GetChildren())do
+						if p:IsA("BasePart")then
+							local att=p:FindFirstChild(an)
+							if att then tp3=p;ca=att;break end
+						end
+					end
+					if not tp3 then tp3=tgt:FindFirstChild("Head")end
+					cl.Parent=tgt
+					if tp3 then
+						local w=Instance.new("Weld",hd)
+						w.Name="AccessoryWeld";w.Part0=tp3;w.Part1=hd
+						if ca and ha then w.C0=ca.CFrame;w.C1=ha.CFrame end
+						hd.Anchored=false;hd.CanCollide=false
+					end
+				else
+					cl.Parent=tgt
+				end
+			end
+		end
+	end
+end
+-- ===================== END HEAD-ONLY TRANSFER =====================
+
+local function saveMorphData(char)
+	local d={bc={},acc={},clothes={},face=nil,parts={}}
+	local bc=char:FindFirstChildOfClass("BodyColors")
+	if bc then d.bc={H=bc.HeadColor3,T=bc.TorsoColor3,LA=bc.LeftArmColor3,RA=bc.RightArmColor3,LL=bc.LeftLegColor3,RL=bc.RightLegColor3}end
+	local hd=char:FindFirstChild("Head")
+	if hd then local f=hd:FindFirstChildOfClass("Decal");if f then d.face=f.Texture end end
+	for _,o in pairs(char:GetChildren())do
+		if o:IsA("Shirt")then table.insert(d.clothes,{c="Shirt",v=o.ShirtTemplate})
+		elseif o:IsA("Pants")then table.insert(d.clothes,{c="Pants",v=o.PantsTemplate})
+		elseif o:IsA("ShirtGraphic")then table.insert(d.clothes,{c="ShirtGraphic",v=o.Graphic})
+		elseif o:IsA("Accessory")then table.insert(d.acc,o:Clone())end
+	end
+	for _,p in pairs(char:GetChildren())do
+		if(p:IsA("MeshPart")or p:IsA("Part"))and p.Name~="HumanoidRootPart"then
+			d.parts[p.Name]=p:Clone()
+		end
+	end
+	return d
+end
+
+local function morphAs(user,preUID,preDesc)
+	if not user or user==""then notify("Enter username!",T.red);return end
+	local char=LP.Character;if not char then notify("Need character!",T.red);return end
+	local hum=char:FindFirstChildOfClass("Humanoid");if not hum then return end
+	local uid=preUID or getUID(user)
+	if not uid then notify("User not found!",T.red);return end
+	local desc=preDesc or getDesc(uid)
+	if not desc then notify("Failed to load!",T.red);return end
+	cachedDesc=desc
+	if not preMorph then preMorph=saveMorphData(char)end
+	if MorphStat then MorphStat.Text="Creating..."end
+
+	local altRig=hum.RigType==Enum.HumanoidRigType.R15 and Enum.HumanoidRigType.R6 or Enum.HumanoidRigType.R15
+	local src=mkModel(desc,hum.RigType)or mkModel(desc,altRig)
+	if not src then notify("Morph failed!",T.red);return end
+
+	if headOnlyMorph then
+		-- HEAD-ONLY PATH: pass desc so headless is detected correctly
+		transferHeadOnly(src, char, headOnlyClothes, desc)
+	else
+		-- FULL MORPH PATH (original behaviour)
+		transferApp(src, char)
+	end
+
+	src:Destroy()
+
+	local tp=Players:GetPlayerByUserId(uid)
+	local dn=tp and tp.DisplayName or user
+	hum.DisplayName=dn;morphedAs=user;morphUID=uid
+
+	if MorphStat then
+		local tag=headOnlyMorph and " [Head Only"..(headOnlyClothes and "+Clothes" or "").."]" or ""
+		MorphStat.Text="Morphed as: "..dn..tag
+	end
+
+	-- Re-apply persistent hats after any accessory wipe
+	task.spawn(function()
+		task.wait(0.3)
+		local d=persData[LP.UserId]
+		if d and d.hats then
+			for _,h in pairs(d.hats)do
+				pcall(function()addHat(LP.Character,h.id,h.part)end)
+			end
+		end
+	end)
+
+	local modeStr=headOnlyMorph and ("Head Only"..(headOnlyClothes and "+Clothes" or "")) or "Full"
+	notify("Morphed as "..dn.." ["..modeStr.."]!",T.pur)
+end
+
+local function unmorphSelf()
+	local char=LP.Character;if not char then return end
+	local hum=char:FindFirstChildOfClass("Humanoid");if not hum then return end
+	if not preMorph then notify("Not morphed!",T.org);return end
+	for _,o in pairs(char:GetChildren())do
+		if o:IsA("Accessory")or o:IsA("Shirt")or o:IsA("Pants")or o:IsA("ShirtGraphic")then o:Destroy()end
+	end
+	for pn,sp in pairs(preMorph.parts)do
+		local cp=char:FindFirstChild(pn)
+		if cp and cp:IsA("BasePart")and cp.Name~="HumanoidRootPart"then
+			local np=sp:Clone();np.CFrame=cp.CFrame;np.Anchored=false;np.CanCollide=cp.CanCollide
+			for _,m in pairs(cp:GetChildren())do
+				if m:IsA("Motor6D")then
+					m.Parent=np
+					if m.Part0==cp then m.Part0=np end
+					if m.Part1==cp then m.Part1=np end
+				end
+			end
+			for _,m in pairs(char:GetDescendants())do
+				if m:IsA("Motor6D")and m.Parent~=np then
+					if m.Part0==cp then m.Part0=np end
+					if m.Part1==cp then m.Part1=np end
+				end
+			end
+			cp:Destroy();np.Parent=char
+		end
+	end
+	local bc=char:FindFirstChildOfClass("BodyColors")
+	if bc and preMorph.bc then
+		bc.HeadColor3=preMorph.bc.H;bc.TorsoColor3=preMorph.bc.T
+		bc.LeftArmColor3=preMorph.bc.LA;bc.RightArmColor3=preMorph.bc.RA
+		bc.LeftLegColor3=preMorph.bc.LL;bc.RightLegColor3=preMorph.bc.RL
+	end
+	local hd2=char:FindFirstChild("Head")
+	if hd2 then
+		for _,c in pairs(hd2:GetChildren())do if c:IsA("Decal")then c:Destroy()end end
+		if preMorph.face then
+			local f=Instance.new("Decal",hd2);f.Name="face";f.Texture=preMorph.face
+		end
+	end
+	for _,cd in pairs(preMorph.clothes)do
+		local o=Instance.new(cd.c)
+		if cd.c=="Shirt"then o.ShirtTemplate=cd.v
+		elseif cd.c=="Pants"then o.PantsTemplate=cd.v
+		else o.Graphic=cd.v end
+		o.Parent=char
+	end
+	for _,a in pairs(preMorph.acc)do if a then a:Clone().Parent=char end end
+	hum.DisplayName=LP.DisplayName
+	morphedAs=nil;morphUID=nil;preMorph=nil;cachedDesc=nil
+	if MorphStat then MorphStat.Text=""end
+	notify("Unmorphed!",T.grn)
+end
+
+-- VISUAL MORPH OTHERS
+local VMorphStat
+local function clearVisMorph(p)
+	local d=visomorphs[p];if not d then return end
+	if d.conn then d.conn:Disconnect()end
+	if d.ghost and d.ghost.Parent then d.ghost:Destroy()end
+	if p.Character then
+		for _,pt in pairs(p.Character:GetDescendants())do
+			if pt:IsA("BasePart")then pt.LocalTransparencyModifier=0 end
+		end
+	end
+	visomorphs[p]=nil
+	if VMorphStat then VMorphStat.Text=""end
+	notify("Visual morph cleared",T.grn)
+end
+local function clearAllVisMorphs()
+	for p in pairs(visomorphs)do clearVisMorph(p)end
+end
+local function applyVisMorph(tp,muser)
+	if not tp then notify("Select player!",T.red);return end
+	if not muser or muser==""then notify("Enter username!",T.red);return end
+	clearVisMorph(tp)
+	local tc=tp.Character;if not tc then notify("No character!",T.red);return end
+	local tr=tc:FindFirstChild("HumanoidRootPart");if not tr then return end
+	if VMorphStat then VMorphStat.Text="Loading..."end
+	local uid=getUID(muser)
+	if not uid then notify("User not found!",T.red);return end
+	local desc=getDesc(uid)
+	if not desc then notify("Failed!",T.red);return end
+	local ghost=mkModel(desc,Enum.HumanoidRigType.R15)or mkModel(desc,Enum.HumanoidRigType.R6)
+	if not ghost then notify("Ghost failed!",T.red);return end
+	local tp2=Players:GetPlayerByUserId(uid)
+	local dn=tp2 and tp2.DisplayName or muser
+	local gh=ghost:FindFirstChildOfClass("Humanoid")
+	if gh then gh.DisplayName=dn;gh.PlatformStand=true;gh.AutoRotate=false end
+	ghost.Name="VisMorph_"..tp.Name;ghost.Parent=workspace
+	task.wait(0.1)
+	disableScripts(ghost)
+	for _,p in pairs(ghost:GetDescendants())do
+		if p:IsA("BasePart")then
+			p.Anchored=(p.Name=="HumanoidRootPart");p.CanCollide=false
+		end
+	end
+	local idleT,walkT
+	if gh then
+		local a=gh:FindFirstChildOfClass("Animator")
+		if not a then a=Instance.new("Animator",gh)end
+		local isR6=gh.RigType==Enum.HumanoidRigType.R6
+		pcall(function()
+			local ai=Instance.new("Animation")
+			ai.AnimationId=isR6 and "rbxassetid://180435571" or "rbxassetid://507766666"
+			idleT=a:LoadAnimation(ai);idleT.Looped=true
+			idleT.Priority=Enum.AnimationPriority.Core;idleT:Play(0.2)
+			local aw=Instance.new("Animation")
+			aw.AnimationId=isR6 and "rbxassetid://180426354" or "rbxassetid://507777826"
+			walkT=a:LoadAnimation(aw);walkT.Looped=true
+			walkT.Priority=Enum.AnimationPriority.Movement
+		end)
+	end
+	for _,p in pairs(tc:GetDescendants())do
+		if p:IsA("BasePart")then p.LocalTransparencyModifier=1 end
+	end
+	local lastChar=tc
+	local conn=RunService.Heartbeat:Connect(function()
+		local rtc=tp.Character
+		if not rtc or not ghost or not ghost.Parent then clearVisMorph(tp);return end
+		local rtr=rtc:FindFirstChild("HumanoidRootPart")
+		local gr=ghost:FindFirstChild("HumanoidRootPart")
+		if not rtr or not gr then return end
+		gr.CFrame=rtr.CFrame
+		if rtc~=lastChar then
+			for _,p in pairs(rtc:GetDescendants())do
+				if p:IsA("BasePart")then p.LocalTransparencyModifier=1 end
+			end
+			lastChar=rtc
+		end
+		local v=rtr.AssemblyLinearVelocity
+		local spd=Vector3.new(v.X,0,v.Z).Magnitude
+		if idleT and walkT then
+			if spd>1 then
+				if not walkT.IsPlaying then idleT:Stop(0.2);walkT:Play(0.2)end
+			else
+				if not idleT.IsPlaying then walkT:Stop(0.2);idleT:Play(0.2)end
+			end
+		end
+	end)
+	visomorphs[tp]={ghost=ghost,conn=conn}
+	tp.CharacterRemoving:Connect(function()
+		local d=visomorphs[tp]
+		if d then
+			if d.conn then d.conn:Disconnect()end
+			if d.ghost and d.ghost.Parent then d.ghost:Destroy()end
+			visomorphs[tp]=nil
+		end
+	end)
+	if VMorphStat then VMorphStat.Text=tp.DisplayName.." → "..dn end
+	notify("Visual: "..tp.DisplayName.." → "..dn,T.pur)
+end
+
+-- STAMP
+local StampStat
+local function stampChar(src,dname)
+	if not src then notify("No source!",T.red);return end
+	local sr=src:FindFirstChild("HumanoidRootPart");if not sr then return end
+	local sh=src:FindFirstChildOfClass("Humanoid");if not sh then return end
+	local anims={}
+	pcall(function()
+		local myh=LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+		if myh then
+			local a=myh:FindFirstChildOfClass("Animator")
+			if a then
+				for _,t in pairs(a:GetPlayingAnimationTracks())do
+					if t.IsPlaying and t.Animation and t.Animation.AnimationId~=""then
+						table.insert(anims,{id=t.Animation.AnimationId,pos=t.TimePosition,spd=t.Speed,pri=t.Priority})
+					end
+				end
+			end
+		end
+	end)
+	local uid=nil;local desc=nil
+	if src==LP.Character then
+		if morphedAs and cachedDesc then desc=cachedDesc;uid=morphUID
+		else uid=LP.UserId end
+	else
+		desc=cloneDescs[src]
+		local cu=src:GetAttribute("CloneUser");if cu then uid=getUID(cu)end
+	end
+	if not desc and uid then desc=getDesc(uid)end
+	if not desc then notify("Can't resolve appearance!",T.red);return end
+	if StampStat then StampStat.Text="Stamping..."end
+	local altRig=sh.RigType==Enum.HumanoidRigType.R15 and Enum.HumanoidRigType.R6 or Enum.HumanoidRigType.R15
+	local stamp=mkModel(desc,sh.RigType)or mkModel(desc,altRig)
+	if not stamp then notify("Stamp failed!",T.red);return end
+	local stamph=stamp:FindFirstChildOfClass("Humanoid")
+	local dn=(dname and dname~="")and dname or sh.DisplayName
+	if stamph then stamph.DisplayName=dn end
+	stamp.Name="Stamp_"..dn;stamp.Parent=workspace
+	task.wait(0.15)
+	local stR=stamp:FindFirstChild("HumanoidRootPart")
+	if stR then stR.CFrame=sr.CFrame;stamp.PrimaryPart=stR end
+	task.wait(0.25)
+	disableScripts(stamp)
+	for _,p in pairs(stamp:GetDescendants())do
+		if p:IsA("BasePart")then
+			p.Anchored=(p.Name=="HumanoidRootPart");p.CanCollide=false
+		end
+	end
+	if stamph then
+		stamph.PlatformStand=false;stamph.AutoRotate=false
+		local a=stamph:FindFirstChildOfClass("Animator")
+		if not a then a=Instance.new("Animator",stamph)end
+		for _,t in pairs(a:GetPlayingAnimationTracks())do t:Stop(0)end
+		if #anims>0 then
+			for _,ad in ipairs(anims)do
+				pcall(function()
+					local an=Instance.new("Animation");an.AnimationId=ad.id
+					local t=a:LoadAnimation(an);t.Looped=true
+					t.Priority=ad.pri or Enum.AnimationPriority.Action4
+					t:Play(0);t.TimePosition=ad.pos or 0
+					if ad.spd then t:AdjustSpeed(ad.spd)end
+				end)
+			end
+		else
+			local isR6=stamph.RigType==Enum.HumanoidRigType.R6
+			pcall(function()
+				local an=Instance.new("Animation")
+				an.AnimationId=isR6 and "rbxassetid://180435571" or "rbxassetid://507766666"
+				local t=a:LoadAnimation(an);t.Looped=true;t.Priority=Enum.AnimationPriority.Core;t:Play(0.2)
+			end)
+		end
+	end
+	stamp:SetAttribute("StampedClone",true)
+	table.insert(stamps,stamp)
+	if StampStat then StampStat.Text="Stamped: "..dn end
+	notify("Stamped "..dn.."!",T.org)
+end
+local function clearAllStamps()
+	for _,s in pairs(stamps)do if s and s.Parent then s:Destroy()end end
+	stamps={}
+	for _,o in pairs(workspace:GetChildren())do if o:GetAttribute("StampedClone")then o:Destroy()end end
+	if StampStat then StampStat.Text=""end
+	notify("Stamps cleared!",T.grn)
+end
+
+-- CHAT BUBBLES
+local function killBubble(m)
+	if chatBubbles[m]and chatBubbles[m].Parent then chatBubbles[m]:Destroy()end
+	chatBubbles[m]=nil
+end
+local function showBubble(m,msg)
+	killBubble(m)
+	local ap=m:FindFirstChild("Head")or m:FindFirstChild("HumanoidRootPart")
+	if not ap then return end
+	local bb=Instance.new("BillboardGui",ap)
+	bb.Name="ChatBubble";bb.Size=UDim2.new(0,200,0,60)
+	bb.StudsOffset=Vector3.new(0,3.5,0);bb.AlwaysOnTop=false;bb.ResetOnSpawn=false;bb.Adornee=ap
+	local bg=Instance.new("Frame",bb)
+	bg.Size=UDim2.new(1,0,1,0);bg.BackgroundColor3=Color3.fromRGB(30,30,40)
+	bg.BackgroundTransparency=0.1;bg.BorderSizePixel=0
+	Instance.new("UICorner",bg).CornerRadius=UDim.new(0,10)
+	local sk=Instance.new("UIStroke",bg);sk.Color=T.acc;sk.Thickness=1.5
+	local lb=Instance.new("TextLabel",bg)
+	lb.Size=UDim2.new(1,-12,1,-8);lb.Position=UDim2.new(0,6,0,4)
+	lb.BackgroundTransparency=1;lb.Text=msg;lb.TextColor3=Color3.fromRGB(255,255,255)
+	lb.TextSize=13;lb.Font=Enum.Font.Gotham;lb.TextWrapped=true
+	lb.TextXAlignment=Enum.TextXAlignment.Center;lb.TextYAlignment=Enum.TextYAlignment.Center
+	chatBubbles[m]=bb
+	task.delay(4,function()
+		if chatBubbles[m]==bb then
+			for i=0,10 do
+				if not bb.Parent then break end
+				bg.BackgroundTransparency=0.1+(i/10)*0.9
+				lb.TextTransparency=i/10
+				task.wait(0.05)
+			end
+			if bb.Parent then bb:Destroy()end
+			if chatBubbles[m]==bb then chatBubbles[m]=nil end
+		end
+	end)
+end
+local function addMsg(m,msg)
+	if not chatQueues[m] then chatQueues[m]={msgs={},idx=1}end
+	table.insert(chatQueues[m].msgs,msg)
+end
+local function cycleMsg(m)
+	if not m or not m.Parent then notify("Clone gone!",T.red);return end
+	local q=chatQueues[m];if not q or #q.msgs==0 then notify("No messages!",T.org);return end
+	showBubble(m,q.msgs[q.idx]);q.idx=q.idx%#q.msgs+1
+end
+
+-- REAPPLY ON SPAWN
+local function reapplyData(p)
+	task.wait(1);local char=p.Character;if not char then return end
+	local d=persData[p.UserId];if not d then return end
+	for _,h in pairs(d.hats or{})do pcall(function()addHat(char,h.id,h.part)end)end
+	if d.face then pcall(function()setFace(char,d.face,p.UserId)end)end
+	if d.name then local hum=char:FindFirstChildOfClass("Humanoid");if hum then hum.DisplayName=d.name end end
+end
+
+-- ===================== ANIMATION PACK SYSTEM =====================
+
+local AnimStat
+
+local function normalizeAnimId(raw)
+	if not raw or raw=="" then return nil end
+	raw=raw:match("^%s*(.-)%s*$")
+	local num=raw:match("^(%d+)$") or raw:match("rbxassetid://(%d+)") or raw:match("id=(%d+)")
+	if num then return "rbxassetid://"..num end
+	return nil
+end
+
+local function stopAllCustomAnims()
+	local char=LP.Character;if not char then return end
+	local hum=char:FindFirstChildOfClass("Humanoid");if not hum then return end
+	local anim=hum:FindFirstChildOfClass("Animator");if not anim then return end
+	for _,track in pairs(activeAnimTracks)do
+		pcall(function()track:Stop(0.2)end)
+	end
+	activeAnimTracks={}
+end
+
+local function applyAnimPackToChar(char, ids)
+	if not char then return end
+	local hum=char:FindFirstChildOfClass("Humanoid");if not hum then return end
+	local anim=hum:FindFirstChildOfClass("Animator");if not anim then return end
+	stopAllCustomAnims()
+	local animScript=char:FindFirstChild("Animate")
+	if animScript then
+		for slot,id in pairs(ids)do
+			if id then
+				local folder=animScript:FindFirstChild(slot)
+				if folder then
+					for _,child in pairs(folder:GetChildren())do
+						if child:IsA("Animation")then
+							pcall(function()child.AnimationId=id end)
+						end
+					end
+				end
+			end
+		end
+	end
+	local function tryPlayOverride(animId, looped, priority, speed)
+		if not animId then return nil end
+		local track
+		pcall(function()
+			local a=Instance.new("Animation")
+			a.AnimationId=animId
+			track=anim:LoadAnimation(a)
+			track.Looped=looped
+			track.Priority=priority or Enum.AnimationPriority.Action4
+			track:Play(0.2)
+			if speed then track:AdjustSpeed(speed) end
+		end)
+		return track
+	end
+	for _,c in pairs(animPackConns)do pcall(function()c:Disconnect()end)end
+	animPackConns={}
+	activeAnimTracks={}
+	local lastState=nil
+	local currentTrack=nil
+	local function getIdForState(state)
+		if state==Enum.HumanoidStateType.Running or state==Enum.HumanoidStateType.RunningNoPhysics then
+			local speed=hum.MoveDirection.Magnitude
+			return speed>0.5 and (ids.run or ids.walk) or ids.idle
+		elseif state==Enum.HumanoidStateType.Jumping then return ids.jump
+		elseif state==Enum.HumanoidStateType.Freefall then return ids.fall
+		elseif state==Enum.HumanoidStateType.Swimming then return ids.swim
+		elseif state==Enum.HumanoidStateType.Climbing then return ids.climb
+		elseif state==Enum.HumanoidStateType.Seated then return ids.idle
+		else return ids.idle end
+	end
+	local function switchAnimState(state)
+		if state==lastState then return end
+		lastState=state
+		local id=getIdForState(state)
+		if not id then return end
+		if currentTrack then
+			pcall(function()currentTrack:Stop(0.15)end)
+			currentTrack=nil
+		end
+		for _,t in pairs(activeAnimTracks)do pcall(function()t:Stop(0.1)end)end
+		activeAnimTracks={}
+		local track=tryPlayOverride(id,true,Enum.AnimationPriority.Action4,1)
+		if track then currentTrack=track;table.insert(activeAnimTracks,track)end
+	end
+	local stateConn=hum.StateChanged:Connect(function(_,new)
+		switchAnimState(new)
+	end)
+	table.insert(animPackConns,stateConn)
+	local hrpConn=RunService.Heartbeat:Connect(function()
+		if not char or not char.Parent then return end
+		local state=hum:GetState()
+		if state==Enum.HumanoidStateType.Running or state==Enum.HumanoidStateType.RunningNoPhysics then
+			local moving=hum.MoveDirection.Magnitude>0.1
+			local wantId=moving and (ids.run or ids.walk) or ids.idle
+			if not currentTrack or (currentTrack.Animation and currentTrack.Animation.AnimationId~=wantId) then
+				if currentTrack then pcall(function()currentTrack:Stop(0.15)end);currentTrack=nil end
+				for _,t in pairs(activeAnimTracks)do pcall(function()t:Stop(0.1)end)end
+				activeAnimTracks={}
+				local track=tryPlayOverride(wantId,true,Enum.AnimationPriority.Action4,1)
+				if track then currentTrack=track;table.insert(activeAnimTracks,track)end
+			end
+		end
+	end)
+	table.insert(animPackConns,hrpConn)
+	task.wait(0.1)
+	switchAnimState(hum:GetState())
+end
+
+local function stopAnimPack(quiet)
+	animPackActive=false
+	for _,c in pairs(animPackConns)do pcall(function()c:Disconnect()end)end
+	animPackConns={}
+	stopAllCustomAnims()
+	local char=LP.Character
+	if char then
+		local animScript=char:FindFirstChild("Animate")
+		if animScript then
+			local defaults={
+				idle={default=defaultAnimIds.idle},
+				walk={default=defaultAnimIds.walk},
+				run={default=defaultAnimIds.run},
+				jump={default=defaultAnimIds.jump},
+				fall={default=defaultAnimIds.fall},
+				swim={default=defaultAnimIds.swim},
+				climb={default=defaultAnimIds.climb},
+			}
+			for slot,info in pairs(defaults)do
+				local folder=animScript:FindFirstChild(slot)
+				if folder then
+					for _,child in pairs(folder:GetChildren())do
+						if child:IsA("Animation")then
+							pcall(function()child.AnimationId=info.default end)
+						end
+					end
+				end
+			end
+		end
+	end
+	if not quiet and AnimStat then AnimStat.Text="Pack: None";AnimStat.TextColor3=T.mut end
+	if not quiet then notify("Animation pack removed",T.org) end
+end
+
+local function applyAnimPack(ids, packName)
+	local any=false
+	for _,v in pairs(ids)do if v then any=true;break end end
+	if not any then notify("No animation IDs set!",T.red);return end
+	if animPackActive then stopAnimPack(true) end
+	animPackActive=true
+	local char=LP.Character
+	if not char then notify("Need character!",T.red);animPackActive=false;return end
+	applyAnimPackToChar(char, ids)
+	local pn=packName or "Custom"
+	if AnimStat then AnimStat.Text="Pack: "..pn;AnimStat.TextColor3=T.teal end
+	notify("Animation pack applied: "..pn,T.teal)
+end
+
+-- ===================== UI TABS =====================
+
+-- PLAYERS
+local PP=tabPages["Players"]
+local SelLbl=mkLbl(PP,"Selected: None",0)
+local PlrList=Instance.new("Frame",PP)
+PlrList.Size=UDim2.new(1,0,0,0);PlrList.AutomaticSize=Enum.AutomaticSize.Y
+PlrList.BackgroundTransparency=1;PlrList.LayoutOrder=1
+local pll=Instance.new("UIListLayout",PlrList)
+pll.SortOrder=Enum.SortOrder.LayoutOrder;pll.Padding=UDim.new(0,3)
+mkLbl(PP,"FOLLOW / TELEPORT",2)
+FollowBtn=mkBtn(PP,"Follow",T.grn,3)
+FollowStat=mkLbl(PP,"Not following",4);FollowStat.TextColor3=T.mut
+local TeleBtn=mkBtn(PP,"Teleport To",T.acc,5)
+local LookBtn=mkBtn(PP,"Look At",T.pur,6)
+local function refreshPlayers()
+	for _,c in pairs(PlrList:GetChildren())do if c:IsA("TextButton")then c:Destroy()end end
+	for i,p in pairs(Players:GetPlayers())do
+		local b=Instance.new("TextButton",PlrList)
+		b.Size=UDim2.new(1,0,0,28)
+		b.BackgroundColor3=(p==selPlayer)and T.acc or T.card
+		b.Text="  "..p.DisplayName.." (@"..p.Name..")"
+		b.TextColor3=T.txt;b.TextSize=11;b.Font=Enum.Font.Gotham
+		b.TextXAlignment=Enum.TextXAlignment.Left;b.LayoutOrder=i;b.BorderSizePixel=0
+		Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+		b.MouseButton1Click:Connect(function()
+			selPlayer=p;SelLbl.Text="Selected: "..p.DisplayName;refreshPlayers()
+		end)
+		b.MouseEnter:Connect(function()if p~=selPlayer then b.BackgroundColor3=T.hover end end)
+		b.MouseLeave:Connect(function()if p~=selPlayer then b.BackgroundColor3=T.card end end)
+	end
+end
+FollowBtn.MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end;startFollow(selPlayer)
+end)
+TeleBtn.MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end
+	local tc=selPlayer.Character;local mc=LP.Character
+	if tc and mc then
+		local tr=tc:FindFirstChild("HumanoidRootPart");local mr=mc:FindFirstChild("HumanoidRootPart")
+		if tr and mr then mr.CFrame=tr.CFrame*CFrame.new(3,0,0);notify("Teleported!",T.grn)end
+	end
+end)
+LookBtn.MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end
+	local tc=selPlayer.Character;local mc=LP.Character
+	if tc and mc then
+		local tr=tc:FindFirstChild("HumanoidRootPart");local mr=mc:FindFirstChild("HumanoidRootPart")
+		if tr and mr then mr.CFrame=CFrame.lookAt(mr.Position,tr.Position);notify("Looking!",T.grn)end
+	end
+end)
+
+-- HATS
+local HP=tabPages["Hats"]
+mkLbl(HP,"HAT ASSET ID",0);local HatInp=mkInp(HP,"Hat asset ID...",1)
+mkLbl(HP,"ATTACH TO",2);local AttLbl=mkLbl(HP,"Current: Head",3);AttLbl.TextColor3=T.acc
+local AttF=Instance.new("Frame",HP)
+AttF.Size=UDim2.new(1,0,0,0);AttF.AutomaticSize=Enum.AutomaticSize.Y
+AttF.BackgroundTransparency=1;AttF.LayoutOrder=4
+local ag=Instance.new("UIGridLayout",AttF)
+ag.CellSize=UDim2.new(0.48,0,0,26);ag.CellPadding=UDim2.new(0.04,0,0,4)
+for i,pn in ipairs({"Head","Torso","Right Arm","Left Arm","Right Leg","Left Leg"})do
+	local b=Instance.new("TextButton",AttF)
+	b.BackgroundColor3=(pn==attachTo)and T.acc or T.card
+	b.Text=pn;b.TextColor3=T.txt;b.TextSize=10;b.Font=Enum.Font.GothamBold;b.LayoutOrder=i;b.BorderSizePixel=0
+	Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+	b.MouseButton1Click:Connect(function()
+		attachTo=pn;AttLbl.Text="Current: "..pn
+		for _,c in pairs(AttF:GetChildren())do
+			if c:IsA("TextButton")then c.BackgroundColor3=(c.Text==pn)and T.acc or T.card end
+		end
+	end)
+end
+mkLbl(HP,"ACTIONS",5)
+mkBtn(HP,"Add Hat to Self",T.grn,6).MouseButton1Click:Connect(function()
+	local id=tonumber(HatInp.Text);if not id then notify("Invalid ID!",T.red);return end
+	if addHat(LP.Character,id,attachTo)then
+		if not persData[LP.UserId]then persData[LP.UserId]={hats={},face=nil,name=nil}end
+		table.insert(persData[LP.UserId].hats,{id=id,part=attachTo})
+	end
+end)
+mkBtn(HP,"Add Hat to Selected",T.acc,7).MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end
+	local id=tonumber(HatInp.Text);if not id then notify("Invalid ID!",T.red);return end
+	addHat(selPlayer.Character,id,attachTo)
+end)
+mkBtn(HP,"Remove My Hats",T.red,8).MouseButton1Click:Connect(function()
+	removeHats(LP.Character);if persData[LP.UserId]then persData[LP.UserId].hats={}end;notify("Removed!",T.grn)
+end)
+mkBtn(HP,"Remove Selected Hats",T.red,9).MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end;removeHats(selPlayer.Character);notify("Done!",T.grn)
+end)
+
+-- FACE
+local FP=tabPages["Face"]
+mkLbl(FP,"FACE ASSET ID",0);local FaceInp=mkInp(FP,"Face asset ID...",1)
+mkBtn(FP,"Change My Face",T.grn,2).MouseButton1Click:Connect(function()
+	local id=tonumber(FaceInp.Text);if not id then notify("Invalid!",T.red);return end
+	setFace(LP.Character,id,LP.UserId)
+	if not persData[LP.UserId]then persData[LP.UserId]={hats={},face=nil,name=nil}end
+	persData[LP.UserId].face=id
+end)
+mkBtn(FP,"Change Selected Face",T.acc,3).MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end
+	local id=tonumber(FaceInp.Text);if not id then notify("Invalid!",T.red);return end
+	setFace(selPlayer.Character,id,selPlayer.UserId)
+end)
+mkBtn(FP,"Reset My Face",T.red,4).MouseButton1Click:Connect(function()resetFace(LP.Character,LP.UserId)end)
+mkBtn(FP,"Reset Selected Face",T.red,5).MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end;resetFace(selPlayer.Character,selPlayer.UserId)
+end)
+
+-- NAME
+local NmP=tabPages["Name"]
+mkLbl(NmP,"NEW DISPLAY NAME",0);local NameInp=mkInp(NmP,"New name...",1)
+mkBtn(NmP,"Change My Name",T.grn,2).MouseButton1Click:Connect(function()
+	if NameInp.Text==""then notify("Enter name!",T.red);return end;setName(LP,NameInp.Text,true)
+end)
+mkBtn(NmP,"Change Selected Name",T.acc,3).MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end
+	if NameInp.Text==""then notify("Enter name!",T.red);return end
+	setName(selPlayer,NameInp.Text,true)
+end)
+mkBtn(NmP,"Reset My Name",T.red,4).MouseButton1Click:Connect(function()resetName(LP)end)
+mkBtn(NmP,"Reset Selected Name",T.red,5).MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end;resetName(selPlayer)
+end)
+mkBtn(NmP,"Reset All Names",T.red,6).MouseButton1Click:Connect(function()
+	for uid,orig in pairs(origNames)do
+		local p=Players:GetPlayerByUserId(uid)
+		if p and p.Character then local h=p.Character:FindFirstChildOfClass("Humanoid");if h then h.DisplayName=orig end end
+	end
+	origNames={};notify("All reset!",T.grn)
+end)
+
+-- CLONE
+local CP=tabPages["Clone"]
+mkLbl(CP,"USERNAME TO CLONE",0);local SpawnInp=mkInp(CP,"Roblox username...",1)
+mkLbl(CP,"DISPLAY NAME (optional)",2);local CloneNameInp=mkInp(CP,"Leave blank for default...",3)
+SpawnStat=mkLbl(CP,"",4);SpawnStat.TextColor3=T.acc
+mkBtn(CP,"Spawn Clone",T.pur,5).MouseButton1Click:Connect(function()spawnClone(SpawnInp.Text,CloneNameInp.Text)end)
+mkBtn(CP,"Clear All Clones",T.red,6).MouseButton1Click:Connect(function()clearAllClones()end)
+SpawnInp.FocusLost:Connect(function(e)if e then spawnClone(SpawnInp.Text,CloneNameInp.Text)end end)
+mkLbl(CP,"FORMATION",7)
+CloneFollowStat=mkLbl(CP,"Idle",8);CloneFollowStat.TextColor3=T.mut
+local FF=Instance.new("Frame",CP)
+FF.Size=UDim2.new(1,0,0,0);FF.AutomaticSize=Enum.AutomaticSize.Y
+FF.BackgroundTransparency=1;FF.LayoutOrder=9
+local fg=Instance.new("UIGridLayout",FF)
+fg.CellSize=UDim2.new(0.32,0,0,28);fg.CellPadding=UDim2.new(0.02,0,0,4)
+local fmBtns={}
+for i,mode in ipairs({"Behind","Side","Random"})do
+	local b=Instance.new("TextButton",FF)
+	b.BackgroundColor3=(mode==cloneFollowMode)and T.acc or T.card
+	b.Text=mode;b.TextColor3=T.txt;b.TextSize=10;b.Font=Enum.Font.GothamBold;b.LayoutOrder=i;b.BorderSizePixel=0
+	Instance.new("UICorner",b).CornerRadius=UDim.new(0,6);fmBtns[mode]=b
+	b.MouseButton1Click:Connect(function()
+		cloneFollowMode=mode;cloneRandOffsets={}
+		for k,v in pairs(fmBtns)do v.BackgroundColor3=(k==mode)and T.acc or T.card end
+		notify("Formation: "..mode,T.acc)
+	end)
+end
+mkLbl(CP,"TARGET",10)
+local TgtLbl=mkLbl(CP,"All clones",11);TgtLbl.TextColor3=T.acc
+local TgtF=Instance.new("Frame",CP)
+TgtF.Size=UDim2.new(1,0,0,0);TgtF.AutomaticSize=Enum.AutomaticSize.Y
+TgtF.BackgroundTransparency=1;TgtF.LayoutOrder=12
+local tg=Instance.new("UIGridLayout",TgtF)
+tg.CellSize=UDim2.new(0.24,0,0,28);tg.CellPadding=UDim2.new(0.01,0,0,4)
+local TgtAllBtn=Instance.new("TextButton",TgtF)
+TgtAllBtn.BackgroundColor3=T.acc;TgtAllBtn.Text="All";TgtAllBtn.TextColor3=T.txt
+TgtAllBtn.TextSize=10;TgtAllBtn.Font=Enum.Font.GothamBold;TgtAllBtn.LayoutOrder=0;TgtAllBtn.BorderSizePixel=0
+Instance.new("UICorner",TgtAllBtn).CornerRadius=UDim.new(0,6)
+for idx=1,3 do
+	local b=Instance.new("TextButton",TgtF)
+	b.BackgroundColor3=T.card;b.Text="#"..idx;b.TextColor3=T.txt
+	b.TextSize=10;b.Font=Enum.Font.GothamBold;b.LayoutOrder=idx;b.BorderSizePixel=0
+	Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+	b.MouseButton1Click:Connect(function()
+		cloneFollowTarget=idx;TgtLbl.Text="Clone #"..idx
+		TgtAllBtn.BackgroundColor3=T.card
+		for _,c in pairs(TgtF:GetChildren())do
+			if c:IsA("TextButton")then c.BackgroundColor3=(c.Text=="#"..idx)and T.acc or T.card end
+		end
+	end)
+end
+TgtAllBtn.MouseButton1Click:Connect(function()
+	cloneFollowTarget="All";TgtLbl.Text="All clones";TgtAllBtn.BackgroundColor3=T.acc
+	for _,c in pairs(TgtF:GetChildren())do
+		if c:IsA("TextButton")and c~=TgtAllBtn then c.BackgroundColor3=T.card end
+	end
+end)
+local FCBtn=mkBtn(CP,"Start Follow",T.grn,13)
+FCBtn.MouseButton1Click:Connect(function()
+	if cloneFollowActive then
+		stopCloneFollow();FCBtn.Text="Start Follow";FCBtn.BackgroundColor3=T.grn
+	else
+		startCloneFollow();FCBtn.Text="Stop Follow";FCBtn.BackgroundColor3=T.red
+	end
+end)
+mkBtn(CP,"Stop & Freeze",T.red,14).MouseButton1Click:Connect(function()
+	stopCloneFollow();stopMoveClick()
+	for _,c in pairs(clones)do
+		if c and c.Parent then
+			local d=cloneAnimData[c]
+			if d then
+				if d.idle then pcall(function()d.idle:Stop(0)end)end
+				if d.walk then pcall(function()d.walk:Stop(0)end)end
+			end
+			for _,p in pairs(c:GetDescendants())do if p:IsA("BasePart")then p.Anchored=true end end
+		end
+	end
+	FCBtn.Text="Start Follow";FCBtn.BackgroundColor3=T.grn;notify("Frozen!",T.grn)
+end)
+mkLbl(CP,"MOVE CLONES",15)
+MoveClickBtn2=mkBtn(CP,"Move to Click",T.acc,16)
+MoveClickBtn2.MouseButton1Click:Connect(function()if cloneMoveActive then stopMoveClick()else startMoveClick()end end)
+mkBtn(CP,"Teleport to Me",T.pur,17).MouseButton1Click:Connect(function()
+	local mc=LP.Character;local mr=mc and mc:FindFirstChild("HumanoidRootPart")
+	if not mr then notify("Need character!",T.red);return end
+	local n=0
+	for i,c in ipairs(clones)do
+		if c and c.Parent and(cloneFollowTarget=="All"or cloneFollowTarget==i)then
+			local cr=c:FindFirstChild("HumanoidRootPart")
+			if cr then n=n+1;cr.CFrame=mr.CFrame*CFrame.new(getOffset(n,#clones,cloneFollowMode))end
+		end
+	end
+	notify("Teleported "..n.." clone(s)!",T.grn)
+end)
+
+-- ===================== MORPH TAB (UPDATED v15.5) =====================
+local MrP=tabPages["Morph"]
+
+MorphStat=mkLbl(MrP,"",0,20);MorphStat.TextColor3=T.acc;MorphStat.TextSize=12
+
+mkLbl(MrP,"MORPH MODE",1)
+
+local modeLbl=mkLbl(MrP,"Full Morph — copies entire appearance (body, face, hats, clothes)",2,24)
+modeLbl.TextWrapped=true;modeLbl.TextColor3=T.grn
+
+local modeRow=Instance.new("Frame",MrP)
+modeRow.Size=UDim2.new(1,0,0,34);modeRow.BackgroundTransparency=1;modeRow.LayoutOrder=3
+local mrg=Instance.new("UIGridLayout",modeRow)
+mrg.CellSize=UDim2.new(0.49,0,1,-2);mrg.CellPadding=UDim2.new(0.02,0,0,0)
+
+local HeadOnlyBtn=Instance.new("TextButton",modeRow)
+HeadOnlyBtn.BackgroundColor3=T.card
+HeadOnlyBtn.Text="☐  Head Only"
+HeadOnlyBtn.TextColor3=T.txt;HeadOnlyBtn.TextSize=11;HeadOnlyBtn.Font=Enum.Font.GothamBold
+HeadOnlyBtn.BorderSizePixel=0;HeadOnlyBtn.LayoutOrder=1
+Instance.new("UICorner",HeadOnlyBtn).CornerRadius=UDim.new(0,8)
+local hoStroke=Instance.new("UIStroke",HeadOnlyBtn);hoStroke.Color=T.bdr;hoStroke.Thickness=1.5
+
+local ClothesTickBtn=Instance.new("TextButton",modeRow)
+ClothesTickBtn.BackgroundColor3=T.card
+ClothesTickBtn.Text="☐  +Clothes"
+ClothesTickBtn.TextColor3=T.mut;ClothesTickBtn.TextSize=11;ClothesTickBtn.Font=Enum.Font.GothamBold
+ClothesTickBtn.BorderSizePixel=0;ClothesTickBtn.LayoutOrder=2
+Instance.new("UICorner",ClothesTickBtn).CornerRadius=UDim.new(0,8)
+local ctStroke=Instance.new("UIStroke",ClothesTickBtn);ctStroke.Color=T.bdr;ctStroke.Thickness=1.5
+
+local function refreshModeUI()
+	if headOnlyMorph then
+		HeadOnlyBtn.Text="☑  Head Only"
+		HeadOnlyBtn.BackgroundColor3=T.teal
+		hoStroke.Color=T.teal
+		modeLbl.Text="Head-Only — keeps YOUR body/arms/legs; swaps head mesh, face + hats"
+		modeLbl.TextColor3=T.teal
+		ClothesTickBtn.TextColor3=T.txt
+		if headOnlyClothes then
+			ClothesTickBtn.Text="☑  +Clothes"
+			ClothesTickBtn.BackgroundColor3=T.grn
+			ctStroke.Color=T.grn
+			modeLbl.Text="Head-Only+Clothes — keeps body/arms/legs; swaps head, hats, shirt & pants"
+			modeLbl.TextColor3=T.grn
+		else
+			ClothesTickBtn.Text="☐  +Clothes"
+			ClothesTickBtn.BackgroundColor3=T.card
+			ctStroke.Color=T.bdr
+		end
+	else
+		HeadOnlyBtn.Text="☐  Head Only"
+		HeadOnlyBtn.BackgroundColor3=T.card
+		hoStroke.Color=T.bdr
+		modeLbl.Text="Full Morph — copies entire appearance (body, face, hats, clothes)"
+		modeLbl.TextColor3=T.grn
+		headOnlyClothes=false
+		ClothesTickBtn.Text="☐  +Clothes"
+		ClothesTickBtn.BackgroundColor3=T.card
+		ClothesTickBtn.TextColor3=T.mut
+		ctStroke.Color=T.bdr
+	end
+end
+
+HeadOnlyBtn.MouseButton1Click:Connect(function()
+	headOnlyMorph=not headOnlyMorph
+	if not headOnlyMorph then headOnlyClothes=false end
+	refreshModeUI()
+	notify(headOnlyMorph and "Head-Only mode ON" or "Full Morph mode ON", T.teal)
+end)
+ClothesTickBtn.MouseButton1Click:Connect(function()
+	if not headOnlyMorph then notify("Enable Head-Only first!",T.org);return end
+	headOnlyClothes=not headOnlyClothes
+	refreshModeUI()
+	notify(headOnlyClothes and "+Clothes ON" or "+Clothes OFF", T.grn)
+end)
+
+refreshModeUI()
+
+mkLbl(MrP,"MORPH AS USER",4);local MorphInp=mkInp(MrP,"Roblox username...",5)
+mkBtn(MrP,"Morph as User",T.pur,6).MouseButton1Click:Connect(function()morphAs(MorphInp.Text)end)
+MorphInp.FocusLost:Connect(function(e)if e then morphAs(MorphInp.Text)end end)
+mkBtn(MrP,"Unmorph (Restore)",T.red,7).MouseButton1Click:Connect(function()unmorphSelf()end)
+mkBtn(MrP,"Morph as Selected",T.acc,8).MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end;morphAs(selPlayer.Name)
+end)
+mkLbl(MrP,"OPTIONS",9)
+local PersLbl=mkLbl(MrP,"Persist: ON",10);PersLbl.TextColor3=T.grn
+mkBtn(MrP,"Toggle Persist",T.card,11).MouseButton1Click:Connect(function()
+	morphPersist=not morphPersist
+	PersLbl.Text="Persist: "..(morphPersist and"ON"or"OFF")
+	PersLbl.TextColor3=morphPersist and T.grn or T.red
+	if not morphPersist then morphUID=nil;morphedAs=nil;cachedDesc=nil end
+end)
+mkLbl(MrP,"VISUAL MORPH OTHERS",12)
+local vmDesc=mkLbl(MrP,"Replaces selected player visually with a ghost. Only you see it.",13,28)
+vmDesc.TextWrapped=true
+local VMInp=mkInp(MrP,"Show them as this username...",14)
+VMorphStat=mkLbl(MrP,"",15);VMorphStat.TextColor3=T.acc
+mkBtn(MrP,"Apply Visual Morph to Selected",T.pur,16).MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end;applyVisMorph(selPlayer,VMInp.Text)
+end)
+mkBtn(MrP,"Clear Visual Morph (Selected)",T.red,17).MouseButton1Click:Connect(function()
+	if not selPlayer then notify("Select player!",T.red);return end;clearVisMorph(selPlayer)
+end)
+mkBtn(MrP,"Clear All Visual Morphs",T.red,18).MouseButton1Click:Connect(function()clearAllVisMorphs()end)
+
+-- STAMP
+local StP=tabPages["Stamp"]
+mkLbl(StP,"STAMP NAME (optional)",0);local StNameInp=mkInp(StP,"Leave blank...",1)
+StampStat=mkLbl(StP,"",2);StampStat.TextColor3=T.org
+mkBtn(StP,"Stamp Self",T.org,3).MouseButton1Click:Connect(function()stampChar(LP.Character,StNameInp.Text)end)
+mkBtn(StP,"Stamp All Clones",T.pur,4).MouseButton1Click:Connect(function()
+	if #clones==0 then notify("No clones!",T.red);return end
+	for i,c in ipairs(clones)do
+		if c and c.Parent then
+			local h=c:FindFirstChildOfClass("Humanoid")
+			local n=(StNameInp.Text~=""and StNameInp.Text)or(h and h.DisplayName or"Clone"..i)
+			stampChar(c,n)
+		end
+	end
+end)
+mkLbl(StP,"STAMP SINGLE CLONE",5);local StIdxInp=mkInp(StP,"Clone # (1,2,3...)",6)
+mkBtn(StP,"Stamp Clone #",T.acc,7).MouseButton1Click:Connect(function()
+	local idx=tonumber(StIdxInp.Text);if not idx then notify("Enter number!",T.red);return end
+	if idx<1 or idx>#clones then notify("Clone #"..idx.." not found!",T.red);return end
+	local c=clones[idx];if not c or not c.Parent then notify("Clone gone!",T.red);return end
+	local h=c:FindFirstChildOfClass("Humanoid")
+	local n=(StNameInp.Text~=""and StNameInp.Text)or(h and h.DisplayName or"Clone"..idx)
+	stampChar(c,n)
+end)
+mkLbl(StP,"MANAGE",8)
+local StCntLbl=mkLbl(StP,"Stamps: 0",9);StCntLbl.TextColor3=T.acc
+mkBtn(StP,"Clear All Stamps",T.red,10).MouseButton1Click:Connect(function()clearAllStamps()end)
+task.spawn(function()
+	while SG.Parent do
+		local n=0;for _,s in pairs(stamps)do if s and s.Parent then n=n+1 end end
+		if StCntLbl then StCntLbl.Text="Stamps: "..n end
+		task.wait(1)
+	end
+end)
+
+-- CHAT
+local ChP=tabPages["Chat"]
+mkLbl(ChP,"CLONE / STAMP CHAT",0)
+local cd2=mkLbl(ChP,"Select target, add messages, use keybinds to cycle.",1,24);cd2.TextWrapped=true
+mkLbl(ChP,"SELECT TARGET",2)
+local ChatTgtLbl=mkLbl(ChP,"Target: None",3);ChatTgtLbl.TextColor3=T.acc
+local selChatTarget=nil
+local chatTgtF=Instance.new("Frame",ChP)
+chatTgtF.Size=UDim2.new(1,0,0,0);chatTgtF.AutomaticSize=Enum.AutomaticSize.Y
+chatTgtF.BackgroundTransparency=1;chatTgtF.LayoutOrder=4
+local ctl2=Instance.new("UIListLayout",chatTgtF)
+ctl2.SortOrder=Enum.SortOrder.LayoutOrder;ctl2.Padding=UDim.new(0,3)
+local function refreshChatList()
+	for _,c in pairs(chatTgtF:GetChildren())do if c:IsA("TextButton")then c:Destroy()end end
+	local ord=0
+	local function mkTBtn(m,lbl2)
+		local b=Instance.new("TextButton",chatTgtF)
+		b.Size=UDim2.new(1,0,0,26)
+		b.BackgroundColor3=(m==selChatTarget)and T.acc or T.card
+		b.Text="  "..lbl2;b.TextColor3=T.txt;b.TextSize=10;b.Font=Enum.Font.Gotham
+		b.TextXAlignment=Enum.TextXAlignment.Left;b.LayoutOrder=ord;b.BorderSizePixel=0
+		Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+		b.MouseButton1Click:Connect(function()
+			selChatTarget=m;ChatTgtLbl.Text="Target: "..lbl2;refreshChatList()
+		end)
+		ord=ord+1
+	end
+	for i,c in ipairs(clones)do
+		if c and c.Parent then
+			local h=c:FindFirstChildOfClass("Humanoid")
+			mkTBtn(c,"Clone #"..i.." — "..(h and h.DisplayName or"Clone"..i))
+		end
+	end
+	for i,s in ipairs(stamps)do
+		if s and s.Parent then
+			local h=s:FindFirstChildOfClass("Humanoid")
+			mkTBtn(s,"Stamp #"..i.." — "..(h and h.DisplayName or"Stamp"..i))
+		end
+	end
+end
+mkBtn(ChP,"Refresh List",T.card,5).MouseButton1Click:Connect(function()refreshChatList();notify("Refreshed!",T.grn)end)
+mkLbl(ChP,"MESSAGE",6);local ChatMsgInp=mkInp(ChP,"Type message...",7)
+local function doAddMsg()
+	if not selChatTarget or not selChatTarget.Parent then notify("Select target!",T.red);return end
+	local msg=ChatMsgInp.Text;if msg==""then notify("Type something!",T.red);return end
+	addMsg(selChatTarget,msg)
+	local q=chatQueues[selChatTarget]
+	notify("Added #"..#q.msgs,T.grn);ChatMsgInp.Text=""
+end
+mkBtn(ChP,"Add to Queue",T.grn,8).MouseButton1Click:Connect(doAddMsg)
+ChatMsgInp.FocusLost:Connect(function(e)if e then doAddMsg()end end)
+mkLbl(ChP,"QUEUE",9)
+local QDisp=mkLbl(ChP,"Empty",10,70);QDisp.TextColor3=T.dim;QDisp.TextWrapped=true
+task.spawn(function()
+	while SG.Parent do
+		if ChP.Visible then
+			if not selChatTarget then QDisp.Text="No target"
+			else
+				local q=chatQueues[selChatTarget]
+				if not q or#q.msgs==0 then QDisp.Text="Empty"
+				else
+					local ls={}
+					for i,m in ipairs(q.msgs)do
+						table.insert(ls,(i==q.idx and"▶ "or"  ")..i..". "..m)
+					end
+					QDisp.Text=table.concat(ls,"\n")
+				end
+			end
+		end
+		task.wait(0.2)
+	end
+end)
+mkBtn(ChP,"Clear Queue",T.red,11).MouseButton1Click:Connect(function()
+	if not selChatTarget then notify("Select target!",T.red);return end
+	chatQueues[selChatTarget]={msgs={},idx=1};killBubble(selChatTarget);notify("Cleared!",T.grn)
+end)
+mkBtn(ChP,"Say Next (selected)",T.pur,12).MouseButton1Click:Connect(function()
+	if not selChatTarget then notify("Select target!",T.red);return end;cycleMsg(selChatTarget)
+end)
+mkLbl(ChP,"KEYBINDS — click to reassign",13)
+mkLbl(ChP,"Z=Clone1  X=Clone2  C=Clone3  V=Stamp1  B=Stamp2  N=Stamp3",14,20).TextWrapped=true
+local kbSlots={
+	{lbl="Clone #1",key=Enum.KeyCode.Z,t="clone",idx=1},
+	{lbl="Clone #2",key=Enum.KeyCode.X,t="clone",idx=2},
+	{lbl="Clone #3",key=Enum.KeyCode.C,t="clone",idx=3},
+	{lbl="Stamp #1",key=Enum.KeyCode.V,t="stamp",idx=1},
+	{lbl="Stamp #2",key=Enum.KeyCode.B,t="stamp",idx=2},
+	{lbl="Stamp #3",key=Enum.KeyCode.N,t="stamp",idx=3},
+}
+local waitKey=nil;local kbRows={}
+local function resolveSlot(sl)
+	local list=sl.t=="clone"and clones or stamps
+	local valid={};for _,m in ipairs(list)do if m and m.Parent then table.insert(valid,m)end end
+	return valid[sl.idx]
+end
+for i,sl in ipairs(kbSlots)do
+	local row=Instance.new("Frame",ChP)
+	row.Size=UDim2.new(1,0,0,28);row.BackgroundColor3=T.card
+	row.BorderSizePixel=0;row.LayoutOrder=15+i
+	Instance.new("UICorner",row).CornerRadius=UDim.new(0,6)
+	local lbl3=Instance.new("TextLabel",row)
+	lbl3.Size=UDim2.new(0.42,0,1,0);lbl3.Position=UDim2.new(0,8,0,0)
+	lbl3.BackgroundTransparency=1;lbl3.Text=sl.lbl;lbl3.TextColor3=T.txt
+	lbl3.TextSize=11;lbl3.Font=Enum.Font.GothamBold;lbl3.TextXAlignment=Enum.TextXAlignment.Left
+	local kb=Instance.new("TextButton",row)
+	kb.Size=UDim2.new(0.36,0,0.75,0);kb.Position=UDim2.new(0.44,0,0.125,0)
+	kb.BackgroundColor3=T.inp;kb.Text=tostring(sl.key):gsub("Enum.KeyCode.","")
+	kb.TextColor3=T.acc;kb.TextSize=11;kb.Font=Enum.Font.GothamBold;kb.BorderSizePixel=0
+	Instance.new("UICorner",kb).CornerRadius=UDim.new(0,4)
+	local sb=Instance.new("TextButton",row)
+	sb.Size=UDim2.new(0.14,0,0.75,0);sb.Position=UDim2.new(0.84,0,0.125,0)
+	sb.BackgroundColor3=T.pur;sb.Text="▶";sb.TextColor3=T.txt;sb.TextSize=14;sb.Font=Enum.Font.GothamBold;sb.BorderSizePixel=0
+	Instance.new("UICorner",sb).CornerRadius=UDim.new(0,4)
+	table.insert(kbRows,{kb=kb,sl=sl})
+	kb.MouseButton1Click:Connect(function()
+		if waitKey then kbRows[waitKey].kb.BackgroundColor3=T.inp end
+		waitKey=i;kb.Text="...";kb.BackgroundColor3=T.org
+		notify("Press key for "..sl.lbl,T.org)
+	end)
+	sb.MouseButton1Click:Connect(function()
+		local m=resolveSlot(sl);if m then cycleMsg(m)else notify(sl.lbl.." not found!",T.red)end
+	end)
+end
+UIS.InputBegan:Connect(function(inp,gp)
+	if gp or inp.UserInputType~=Enum.UserInputType.Keyboard then return end
+	if waitKey then
+		local sl=kbSlots[waitKey];sl.key=inp.KeyCode
+		local kn=tostring(inp.KeyCode):gsub("Enum.KeyCode.","")
+		kbRows[waitKey].kb.Text=kn;kbRows[waitKey].kb.BackgroundColor3=T.inp
+		notify(sl.lbl.." → "..kn,T.grn);waitKey=nil;return
+	end
+	for _,sl in ipairs(kbSlots)do
+		if inp.KeyCode==sl.key then
+			local m=resolveSlot(sl);if m then cycleMsg(m)end;break
+		end
+	end
+end)
+mkLbl(ChP,"BROADCAST",22)
+mkBtn(ChP,"Say Next — All Clones",T.org,23).MouseButton1Click:Connect(function()
+	local n=0;for _,c in ipairs(clones)do if c and c.Parent then cycleMsg(c);n=n+1 end end
+	if n==0 then notify("No clones!",T.red)end
+end)
+mkBtn(ChP,"Say Next — All Stamps",T.pur,24).MouseButton1Click:Connect(function()
+	local n=0;for _,s in ipairs(stamps)do if s and s.Parent then cycleMsg(s);n=n+1 end end
+	if n==0 then notify("No stamps!",T.red)end
+end)
+mkBtn(ChP,"Clear All Bubbles",T.red,25).MouseButton1Click:Connect(function()
+	for m,b in pairs(chatBubbles)do if b and b.Parent then b:Destroy()end;chatBubbles[m]=nil end
+	notify("Bubbles cleared!",T.grn)
+end)
+
+-- ===================== ANIMS TAB =====================
+local AnP=tabPages["Anims"]
+
+AnimStat=mkLbl(AnP,"Pack: None",0,20)
+AnimStat.TextColor3=T.mut;AnimStat.TextSize=12
+
+mkLbl(AnP,"PRESET PACKS",1)
+local packNoteDesc=mkLbl(AnP,"One-click bundles covering idle/walk/run/jump/fall/swim/climb.",2,24)
+packNoteDesc.TextWrapped=true
+
+local PresetF=Instance.new("Frame",AnP)
+PresetF.Size=UDim2.new(1,0,0,0);PresetF.AutomaticSize=Enum.AutomaticSize.Y
+PresetF.BackgroundTransparency=1;PresetF.LayoutOrder=3
+local pg=Instance.new("UIGridLayout",PresetF)
+pg.CellSize=UDim2.new(0.48,0,0,28);pg.CellPadding=UDim2.new(0.04,0,0,4)
+local packColors={T.acc,T.pur,T.teal,T.org,T.grn}
+local pi=0
+for pname,pids in pairs(KNOWN_PACKS)do
+	pi=pi+1
+	local col=packColors[(pi-1)%#packColors+1]
+	local b=Instance.new("TextButton",PresetF)
+	b.BackgroundColor3=col;b.Text=pname;b.TextColor3=T.txt
+	b.TextSize=11;b.Font=Enum.Font.GothamBold;b.LayoutOrder=pi;b.BorderSizePixel=0
+	Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+	local cap=pname
+	local capids=pids
+	b.MouseButton1Click:Connect(function()
+		for slot,id in pairs(capids)do animPackIds[slot]=id end
+		applyAnimPack(animPackIds,cap)
+	end)
+	b.MouseEnter:Connect(function()TweenService:Create(b,TF,{BackgroundColor3=Color3.new(math.min(1,col.R+0.1),math.min(1,col.G+0.1),math.min(1,col.B+0.1))}):Play()end)
+	b.MouseLeave:Connect(function()TweenService:Create(b,TF,{BackgroundColor3=col}):Play()end)
+end
+
+mkLbl(AnP,"APPLY BY BUNDLE ID",4)
+local bundleDesc=mkLbl(AnP,"Enter a Roblox Bundle asset ID (e.g. 1150542) to auto-fetch and apply all animation slots.",5,28)
+bundleDesc.TextWrapped=true
+local BundleInp=mkInp(AnP,"Bundle asset ID...",6)
+local BundleStat=mkLbl(AnP,"",7);BundleStat.TextColor3=T.acc
+mkBtn(AnP,"Apply Bundle Pack",T.teal,8).MouseButton1Click:Connect(function()
+	local id=BundleInp.Text:match("^%s*(.-)%s*$")
+	local num=tonumber(id)
+	if not num then notify("Enter a valid bundle ID!",T.red);return end
+	BundleStat.Text="Fetching bundle...";notify("Fetching bundle "..num,T.acc)
+	local function tryBundleViaDesc()
+		local ok2,m=pcall(function()return InsertService:LoadAsset(num)end)
+		if ok2 and m then
+			local animIds={}
+			for _,obj in pairs(m:GetDescendants())do
+				if obj:IsA("Animation")then
+					local aid=obj.AnimationId
+					local nm=obj.Name:lower()
+					if nm:find("idle")then animIds.idle=aid
+					elseif nm:find("walk")then animIds.walk=aid
+					elseif nm:find("run")then animIds.run=aid
+					elseif nm:find("jump")then animIds.jump=aid
+					elseif nm:find("fall")then animIds.fall=aid
+					elseif nm:find("swim")then animIds.swim=aid
+					elseif nm:find("climb")then animIds.climb=aid
+					end
+				end
+			end
+			m:Destroy()
+			local any=false
+			for _,v in pairs(animIds)do if v then any=true;break end end
+			if any then
+				for slot,aid in pairs(animIds)do animPackIds[slot]=aid end
+				applyAnimPack(animPackIds,"Bundle "..num)
+				BundleStat.Text="Bundle "..num.." applied!"
+			else
+				BundleStat.Text="No animations found in bundle"
+				notify("No animations found. Try a different ID.",T.org)
+			end
+		else
+			BundleStat.Text="Failed to load bundle"
+			notify("Couldn't load bundle "..num,T.red)
+		end
+	end
+	task.spawn(tryBundleViaDesc)
+end)
+
+mkLbl(AnP,"CUSTOM ANIMATION IDs",9)
+local custDesc=mkLbl(AnP,"Paste individual animation IDs (numbers or rbxassetid://) per slot.",10,28)
+custDesc.TextWrapped=true
+
+local slotNames={"idle","walk","run","jump","fall","swim","climb"}
+local slotLabels={"Idle","Walk","Run","Jump","Fall","Swim","Climb"}
+local slotInps={}
+local baseOrd=11
+for i,slot in ipairs(slotNames)do
+	local row=Instance.new("Frame",AnP)
+	row.Size=UDim2.new(1,0,0,28);row.BackgroundTransparency=1
+	row.LayoutOrder=baseOrd+i;row.BorderSizePixel=0
+	local lbl4=Instance.new("TextLabel",row)
+	lbl4.Size=UDim2.new(0,50,1,0);lbl4.Position=UDim2.new(0,0,0,0)
+	lbl4.BackgroundTransparency=1;lbl4.Text=slotLabels[i]
+	lbl4.TextColor3=T.dim;lbl4.TextSize=11;lbl4.Font=Enum.Font.GothamBold
+	lbl4.TextXAlignment=Enum.TextXAlignment.Left
+	local inp2=Instance.new("TextBox",row)
+	inp2.Size=UDim2.new(1,-56,1,-4);inp2.Position=UDim2.new(0,54,0,2)
+	inp2.BackgroundColor3=T.inp;inp2.Text=""
+	inp2.PlaceholderText="ID or rbxassetid://...";inp2.PlaceholderColor3=T.mut
+	inp2.TextColor3=T.txt;inp2.TextSize=11;inp2.Font=Enum.Font.Gotham
+	inp2.BorderSizePixel=0;inp2.ClearTextOnFocus=false
+	Instance.new("UICorner",inp2).CornerRadius=UDim.new(0,6)
+	local s2=Instance.new("UIStroke",inp2);s2.Color=T.bdr;s2.Thickness=1
+	inp2.Focused:Connect(function()TweenService:Create(s2,TF,{Color=T.teal}):Play()end)
+	inp2.FocusLost:Connect(function()
+		TweenService:Create(s2,TF,{Color=T.bdr}):Play()
+		local norm=normalizeAnimId(inp2.Text)
+		animPackIds[slot]=norm
+	end)
+	slotInps[slot]=inp2
+end
+
+local custOrd=baseOrd+#slotNames+1
+mkBtn(AnP,"Apply Custom Pack",T.teal,custOrd).MouseButton1Click:Connect(function()
+	local any=false
+	for _,slot in ipairs(slotNames)do
+		local norm=normalizeAnimId(slotInps[slot].Text)
+		animPackIds[slot]=norm
+		if norm then any=true end
+	end
+	if not any then notify("Enter at least one animation ID!",T.red);return end
+	applyAnimPack(animPackIds,"Custom")
+end)
+
+mkBtn(AnP,"Apply Idle Only",T.acc,custOrd+1).MouseButton1Click:Connect(function()
+	local norm=normalizeAnimId(slotInps["idle"].Text)
+	if not norm then notify("Enter idle ID!",T.red);return end
+	local ids2={idle=norm,walk=norm,run=norm,jump=norm,fall=norm,swim=norm,climb=norm}
+	for slot,_ in pairs(animPackIds)do animPackIds[slot]=norm end
+	applyAnimPack(ids2,"Idle Loop")
+end)
+
+mkBtn(AnP,"Remove Pack / Restore",T.red,custOrd+2).MouseButton1Click:Connect(function()
+	stopAnimPack(false)
+	for _,slot in ipairs(slotNames)do
+		if slotInps[slot] then slotInps[slot].Text="" end
+		animPackIds[slot]=nil
+	end
+	notify("Animations restored to default",T.grn)
+end)
+
+local tipLbl=mkLbl(AnP,"Tips: Use rbxassetid://ID or just a plain number. Works while morphed. Pack reapplies on respawn.",custOrd+3,40)
+tipLbl.TextWrapped=true;tipLbl.TextColor3=T.mut
+
+-- WINDOW CONTROLS
+CloseBtn.MouseButton1Click:Connect(function()
+	stopFollow();stopMoveClick();clearAllVisMorphs();stopAnimPack(true);SG:Destroy()
+end)
+MinBtn.MouseButton1Click:Connect(function()
+	TweenService:Create(MF,TS,{Size=UDim2.new(0,0,0,0)}):Play()
+	task.delay(0.35,function()MF.Visible=false;MiniBtn.Visible=true end)
+end)
+MiniBtn.MouseButton1Click:Connect(function()
+	MF.Visible=true;MF.Size=UDim2.new(0,0,0,0)
+	TweenService:Create(MF,TS,{Size=UDim2.new(0,440,0,520)}):Play()
+	MiniBtn.Visible=false
+end)
+
+-- EVENTS
+Players.PlayerAdded:Connect(function()task.wait(0.5);refreshPlayers()end)
+Players.PlayerRemoving:Connect(function(p)
+	if selPlayer==p then selPlayer=nil;SelLbl.Text="Selected: None";if isFollowing then stopFollow()end end
+	if visomorphs[p]then clearVisMorph(p)end
+	task.wait(0.1);refreshPlayers()
+end)
+
+LP.CharacterAdded:Connect(function()
+	if isFollowing then stopFollow()end
+	preMorph=nil
+	if morphPersist and morphedAs then
+		local cn=morphedAs;local cu=morphUID;local cd3=cachedDesc
+		task.wait(0.5);preMorph=nil;morphAs(cn,cu,cd3)
+		task.wait(0.5)
+		local char=LP.Character
+		if char then
+			local d=persData[LP.UserId]
+			if d then
+				if d.face then pcall(function()setFace(char,d.face,LP.UserId)end)end
+				if d.name then
+					local hum=char:FindFirstChildOfClass("Humanoid")
+					if hum then hum.DisplayName=d.name end
+				end
+			end
+		end
+	else
+		reapplyData(LP)
+	end
+	if animPackActive then
+		local savedIds={}
+		for k,v in pairs(animPackIds)do savedIds[k]=v end
+		task.wait(0.8)
+		applyAnimPack(savedIds,"(respawn)")
+	end
+end)
+
+Players.PlayerAdded:Connect(function(p)
+	p.CharacterAdded:Connect(function()task.spawn(function()reapplyData(p)end)end)
+end)
+for _,p in pairs(Players:GetPlayers())do
+	if p~=LP then
+		p.CharacterAdded:Connect(function()task.spawn(function()reapplyData(p)end)end)
+	end
+end
+
+refreshPlayers()
+notify("v15.5 Loaded!",T.acc)
+print("=== Modifier Suite v15.5 — Headless detection fixed ===")
